@@ -15,8 +15,12 @@ export const BAG_PENALTY = 100;
 
 export const DEFAULT_OPTIONS = {
   target: 500, // points needed to win the game
-  blindNil: true, // allow blind nil for a team trailing by 100 or more
+  blindNil: false, // allow blind nil for a team trailing by 100 or more
+  nilValue: 50, // points won for making a nil bid, or lost for failing it (blind nil: double)
 };
+
+// Games saved before the nil value option existed were played with nil worth 100.
+export const nilValueOf = (options) => options.nilValue ?? 100;
 
 export const suitOf = (card) => card[0];
 export const rankOf = (card) => Number(card.slice(1));
@@ -46,10 +50,33 @@ export function shuffle(items, rng = Math.random) {
   return a;
 }
 
-// Display order alternates colors (♠ ♥ ♣ ♦), low to high within a suit.
-export function sortHand(hand) {
+// Groups a hand by suit, low to high within a suit. The default suit order (♠ ♥ ♣ ♦)
+// alternates colors; pass a different order from handSuitOrder() to display a hand.
+export function sortHand(hand, order = SUITS) {
   return hand.slice().sort((a, b) =>
-    SUITS.indexOf(suitOf(a)) - SUITS.indexOf(suitOf(b)) || rankOf(a) - rankOf(b));
+    order.indexOf(suitOf(a)) - order.indexOf(suitOf(b)) || rankOf(a) - rankOf(b));
+}
+
+// Suit order for displaying a hand, chosen from the 13 cards dealt so it never changes
+// during the hand. Spades always come first. The default order ♠ ♥ ♣ ♦ is kept unless the
+// hand is void in a suit and another order alternates colors better: void in hearts gives ♠ ♦ ♣.
+export function handSuitOrder(dealt) {
+  const present = SUITS.filter((s) => dealt.some((c) => suitOf(c) === s));
+  const isRed = (s) => s === 'H' || s === 'D';
+  const clashes = (order) => order.slice(1).filter((s, i) => isRed(s) === isRed(order[i])).length;
+  const orders = (suits) => suits.length <= 1 ? [suits]
+    : suits.flatMap((s) => orders(suits.filter((t) => t !== s)).map((rest) => [s, ...rest]));
+  let best = present;
+  for (const order of orders(present)) {
+    if (present.includes('S') && order[0] !== 'S') continue;
+    if (clashes(order) < clashes(best)) best = order;
+  }
+  return best;
+}
+
+// The cards `seat` was dealt this hand: those still held plus those already played.
+export function dealtHand(state, seat) {
+  return [...state.hands[seat], ...state.played.filter((p) => p.seat === seat).map((p) => p.card)];
 }
 
 export function newGame(options = {}, rng = Math.random) {
@@ -191,18 +218,18 @@ export function collectTrick(state) {
 }
 
 // Scores one team for one hand.
-//  - Nil: +100 if the nil bidder takes no tricks, -100 otherwise (blind nil: ±200).
+//  - Nil: +nilValue if the nil bidder takes no tricks, -nilValue otherwise (blind nil: double).
 //    Tricks taken by a nil bidder do not count toward the partner's bid, but count as bags.
 //  - Contract (sum of the non-nil bids): made = +10 per trick bid, +1 per overtrick (bag);
 //    set = -10 per trick bid.
 //  - Every 10 accumulated bags costs 100 points.
-export function scoreTeam(team, bids, blind, tricks, bagsBefore) {
+export function scoreTeam(team, bids, blind, tricks, bagsBefore, nilValue = DEFAULT_OPTIONS.nilValue) {
   const seats = [team, team + 2];
   let points = 0, bags = 0, contract = 0, taken = 0;
   const nils = [];
   for (const seat of seats) {
     if (bids[seat] === 0) {
-      const value = blind[seat] ? 200 : 100;
+      const value = blind[seat] ? 2 * nilValue : nilValue;
       const made = tricks[seat] === 0;
       nils.push({ seat, blind: blind[seat], made, points: made ? value : -value });
       points += made ? value : -value;
@@ -237,7 +264,8 @@ export function finishHand(state) {
     bids: state.bids.slice(),
     blind: state.blind.slice(),
     tricks: state.tricks.slice(),
-    teams: [0, 1].map((t) => scoreTeam(t, state.bids, state.blind, state.tricks, state.bags[t])),
+    teams: [0, 1].map((t) =>
+      scoreTeam(t, state.bids, state.blind, state.tricks, state.bags[t], nilValueOf(state.options))),
   };
   for (const t of [0, 1]) {
     state.scores[t] += result.teams[t].points;

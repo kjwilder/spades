@@ -18,9 +18,9 @@ export function mulberry32(seed) {
   };
 }
 
-export function playGame(seed, { randomTeam = null, searchTeam = null, maxHands = 200, params = [undefined, undefined] } = {}) {
+export function playGame(seed, { randomTeam = null, searchTeam = null, maxHands = 200, params = [undefined, undefined], options = {} } = {}) {
   const rng = mulberry32(seed);
-  const state = newGame({}, rng);
+  const state = newGame(options, rng);
   const stats = { hands: 0, contracts: [0, 0], made: [0, 0], nils: [0, 0], nilsMade: [0, 0],
     blindNils: 0, blindMade: 0, bags: [0, 0], calib: [] };
   while (state.phase !== 'gameOver' && stats.hands < maxHands) {

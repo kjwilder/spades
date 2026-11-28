@@ -3,7 +3,8 @@
 
 import {
   newGame, nextHand, applyBid, applyPlay, collectTrick, legalPlays, canBlindNil, currentWinner,
-  suitOf, rankLabel, cardName, SUIT_SYMBOL, TEAM_NAMES, teamProgress,
+  suitOf, rankLabel, cardName, SUIT_SYMBOL, TEAM_NAMES, teamProgress, sortHand, handSuitOrder,
+  dealtHand, nilValueOf,
 } from './engine.js';
 import { chooseBid, chooseBlindNil, choosePlaySearch } from './ai.js';
 
@@ -14,12 +15,14 @@ const SPEEDS = {
   normal: { ai: 600, trick: 1100 },
   fast: { ai: 250, trick: 600 },
 };
-const DEFAULT_PREFS = { target: 500, blindNil: true, speed: 'normal', autoPlay: false };
+const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 'normal', autoPlay: false };
 const SEAT_LABELS = ['You', 'West', 'North', 'East'];
 
 const $ = (id) => document.getElementById(id);
 
-let prefs = load(PREFS_KEY) || { ...DEFAULT_PREFS };
+let prefs = load(PREFS_KEY) || {};
+// Prefs saved before the nil value setting existed hold blind nil's old default (on), not a choice.
+if (!('nilValue' in prefs)) delete prefs.blindNil;
 prefs = { ...DEFAULT_PREFS, ...prefs };
 let state = load(GAME_KEY);
 if (!state || state.version !== 1) state = freshGame();
@@ -51,7 +54,7 @@ function save() {
 }
 
 function freshGame() {
-  return newGame({ target: prefs.target, blindNil: prefs.blindNil });
+  return newGame({ target: prefs.target, blindNil: prefs.blindNil, nilValue: prefs.nilValue });
 }
 
 // Per-hand UI state lives on the game state so it survives a reload.
@@ -276,9 +279,10 @@ function renderPanels() {
   $('blind-panel').hidden = !blindPending;
   if (blindPending) {
     const behind = state.scores[1] - state.scores[0];
+    const value = 2 * nilValueOf(state.options);
     $('blind-text').textContent =
       `Your team is behind by ${behind}. You may bid blind nil before looking at your cards: ` +
-      `win no tricks for +200, or lose 200 if you take any.`;
+      `win no tricks for +${value}, or lose ${value} if you take any.`;
   }
 
   const bidding = state.phase === 'bidding' && state.turn === 0 && ui.revealed && !ui.blindIntent;
@@ -311,16 +315,9 @@ function renderPanels() {
   }
 }
 
-// The hand is stored as ♠ ♥ ♣ ♦, which alternates colors until a suit runs out.
-// With exactly three suits left, put the odd-colored suit between the other two.
+// Spades first; the suit order is fixed for the whole hand by the cards you were dealt.
 function displayOrder(hand) {
-  const isRed = (suit) => suit === 'H' || suit === 'D';
-  const suits = [...new Set(hand.map(suitOf))];
-  if (suits.length !== 3) return hand;
-  const odd = suits.find((s) => suits.filter((t) => isRed(t) === isRed(s)).length === 1);
-  const [first, last] = suits.filter((s) => s !== odd);
-  const order = [first, odd, last];
-  return hand.slice().sort((a, b) => order.indexOf(suitOf(a)) - order.indexOf(suitOf(b)));
+  return sortHand(hand, handSuitOrder(dealtHand(state, 0)));
 }
 
 function renderHand() {
@@ -482,7 +479,7 @@ function showScores() {
           <tr><th>Hand</th><th>Bids</th><th>Won</th><th>Pts</th><th>Total</th><th>Bids</th><th>Won</th><th>Pts</th><th>Total</th></tr>
         </thead>
         <tbody>${rows.join('')}</tbody></table>
-        <p class="note">Bags now: You &amp; North ${state.bags[0]}, West &amp; East ${state.bags[1]}. Playing to ${state.options.target}.</p>`
+        <p class="note">Bags now: You &amp; North ${state.bags[0]}, West &amp; East ${state.bags[1]}. Playing to ${state.options.target}, nil worth ${nilValueOf(state.options)}.</p>`
     : '<p>No hands completed yet.</p>';
   openDialog('dlg-scores');
 }
@@ -511,10 +508,19 @@ function showLastTrick() {
   openDialog('dlg-last');
 }
 
+// The rules describe the current game's nil value, which may differ from the saved settings.
+function showRules() {
+  const value = nilValueOf(state.options);
+  for (const el of document.querySelectorAll('.nil-points')) el.textContent = value;
+  for (const el of document.querySelectorAll('.blind-points')) el.textContent = 2 * value;
+  openDialog('dlg-rules');
+}
+
 function showSettings() {
   const f = $('settings-form');
   f.target.value = String(prefs.target);
   f.blindNil.checked = prefs.blindNil;
+  f.nilValue.value = String(prefs.nilValue);
   f.speed.value = prefs.speed;
   f.autoPlay.checked = prefs.autoPlay;
   openDialog('dlg-settings');
@@ -535,7 +541,7 @@ $('btn-new').addEventListener('click', () => {
 $('dlg-confirm').addEventListener('close', () => {
   if ($('dlg-confirm').returnValue === 'ok') startNewGame();
 });
-$('btn-rules').addEventListener('click', () => openDialog('dlg-rules'));
+$('btn-rules').addEventListener('click', showRules);
 $('btn-scores').addEventListener('click', showScores);
 $('btn-settings').addEventListener('click', showSettings);
 $('btn-last').addEventListener('click', showLastTrick);
@@ -575,6 +581,7 @@ $('settings-form').addEventListener('submit', (e) => {
   prefs = {
     target: Number(f.target.value),
     blindNil: f.blindNil.checked,
+    nilValue: Number(f.nilValue.value),
     speed: f.speed.value,
     autoPlay: f.autoPlay.checked,
   };

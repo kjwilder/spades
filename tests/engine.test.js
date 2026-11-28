@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   makeDeck, newGame, startHand, applyBid, applyPlay, collectTrick, legalPlays, currentWinner,
-  scoreTeam, finishHand, gameWinner, canBlindNil, sortHand, nextHand,
+  scoreTeam, finishHand, gameWinner, canBlindNil, sortHand, nextHand, handSuitOrder, dealtHand,
+  DEFAULT_OPTIONS,
 } from '../js/engine.js';
 import { chooseBid, choosePlay, choosePlaySearch, estimateTricks, nilDanger } from '../js/ai.js';
 import { playGame, mulberry32 } from './sim.js';
@@ -27,6 +28,33 @@ test('deal gives 13 cards each, all distinct', () => {
 
 test('sortHand groups suits spades, hearts, clubs, diamonds, low to high', () => {
   assert.deepEqual(sortHand(['D2', 'S14', 'H3', 'S2', 'C10']), ['S2', 'S14', 'H3', 'C10', 'D2']);
+  assert.deepEqual(sortHand(['D2', 'S14', 'C10', 'S2'], ['S', 'D', 'C', 'H']), ['S2', 'S14', 'D2', 'C10']);
+});
+
+test('display suit order: spades first, default order unless a void allows better alternation', () => {
+  const deck = makeDeck();
+  const order = (suits) => handSuitOrder(deck.filter((c) => suits.includes(c[0]))).join('');
+  assert.equal(order('SHCD'), 'SHCD');
+  assert.equal(order('SCD'), 'SDC'); // void in hearts: keep spades first and alternate colors
+  assert.equal(order('SHD'), 'SHD'); // void in clubs: nothing alternates with spades first
+  assert.equal(order('SHC'), 'SHC');
+  assert.equal(order('HCD'), 'HCD');
+  assert.equal(order('SD'), 'SD');
+});
+
+test('display suit order comes from the dealt hand, so it holds when a suit runs out', () => {
+  const s = newGame({}, mulberry32(12));
+  s.hands[0] = ['S2', 'S9', 'H4', 'D7'];
+  s.played = [{ seat: 0, card: 'C5' }, { seat: 1, card: 'C9' }];
+  assert.deepEqual(dealtHand(s, 0).sort(), ['C5', 'D7', 'H4', 'S2', 'S9']);
+  assert.deepEqual(handSuitOrder(dealtHand(s, 0)), ['S', 'H', 'C', 'D']);
+});
+
+test('default options: blind nil off, nil worth 50', () => {
+  const s = newGame({}, mulberry32(13));
+  assert.equal(s.options.blindNil, false);
+  assert.equal(s.options.nilValue, 50);
+  assert.equal(DEFAULT_OPTIONS.nilValue, 50);
 });
 
 function stateWith(hands, { spadesBroken = false, trick = [], turn = 0 } = {}) {
@@ -117,18 +145,48 @@ test('scoring: made contract with bags, set contract', () => {
 
 test('scoring: nil made and failed; failed nil tricks are bags and do not help partner', () => {
   // Seat 0 nil and takes 0; seat 2 bids 4 takes 5 -> 100 + 40 + 1
-  let r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [0, 4, 5, 4], 0);
+  let r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [0, 4, 5, 4], 0, 100);
   assert.equal(r.points, 141);
   // Seat 0 nil takes 2; seat 2 bids 4 takes 3 -> -100, set -40, 2 bags
-  r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [2, 4, 3, 4], 0);
+  r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [2, 4, 3, 4], 0, 100);
   assert.equal(r.points, -100 - 40 + 2);
   assert.equal(r.bagsAdded, 2);
   // Blind nil made: +200
-  r = scoreTeam(0, [0, 3, 4, 3], [true, false, false, false], [0, 4, 5, 4], 0);
+  r = scoreTeam(0, [0, 3, 4, 3], [true, false, false, false], [0, 4, 5, 4], 0, 100);
   assert.equal(r.points, 241);
   // Both partners nil, one fails with 1 trick
-  r = scoreTeam(0, [0, 6, 0, 6], [false, false, false, false], [0, 6, 1, 6], 0);
+  r = scoreTeam(0, [0, 6, 0, 6], [false, false, false, false], [0, 6, 1, 6], 0, 100);
   assert.equal(r.points, 100 - 100 + 1);
+});
+
+test('scoring: nil worth 50 (the default), blind nil 100', () => {
+  let r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [0, 4, 5, 4], 0);
+  assert.equal(r.points, 50 + 40 + 1);
+  r = scoreTeam(0, [0, 3, 4, 3], [false, false, false, false], [2, 4, 3, 4], 0);
+  assert.equal(r.points, -50 - 40 + 2);
+  r = scoreTeam(0, [0, 3, 4, 3], [true, false, false, false], [0, 4, 5, 4], 0, 50);
+  assert.equal(r.points, 100 + 40 + 1);
+  r = scoreTeam(0, [0, 3, 4, 3], [true, false, false, false], [1, 4, 5, 4], 0, 50);
+  assert.equal(r.points, -100 + 40 + 1 + 1);
+});
+
+test('finishHand scores nil from the game options; games saved without the option use 100', () => {
+  const s = newGame({ nilValue: 100 }, mulberry32(14));
+  s.bids = [0, 3, 4, 3];
+  s.tricks = [0, 4, 5, 4];
+  finishHand(s);
+  assert.equal(s.scores[0], 141);
+  const legacy = newGame({}, mulberry32(15));
+  delete legacy.options.nilValue;
+  legacy.bids = [0, 3, 4, 3];
+  legacy.tricks = [0, 4, 5, 4];
+  finishHand(legacy);
+  assert.equal(legacy.scores[0], 141);
+  const fifty = newGame({}, mulberry32(16));
+  fifty.bids = [0, 3, 4, 3];
+  fifty.tricks = [0, 4, 5, 4];
+  finishHand(fifty);
+  assert.equal(fifty.scores[0], 91);
 });
 
 test('scoring: 10 accumulated bags cost 100 points', () => {
@@ -166,8 +224,8 @@ test('finishHand updates scores, bags and history', () => {
   assert.equal(s.handNo, 2);
 });
 
-test('blind nil only when trailing by 100+', () => {
-  const s = newGame({}, mulberry32(8));
+test('blind nil only when enabled and trailing by 100+', () => {
+  const s = newGame({ blindNil: true }, mulberry32(8));
   s.scores = [100, 150];
   assert.equal(canBlindNil(s, 0), false);
   s.scores = [100, 200];
