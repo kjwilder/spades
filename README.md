@@ -6,10 +6,11 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 
 ## Features
 
-- Standard partnership Spades: bidding, nil, blind nil (optional), breaking spades, bags and the 10-bag penalty
+- Standard partnership Spades: bidding, nil (worth 50 or 100), blind nil (optional, off by default), breaking spades, bags and the 10-bag penalty
 - Computer players that bid from hand strength and table position, count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times and play the hand out to check which card does best, without ever looking at the real hands
 - Hints for bids and plays, last-trick review, and a per-hand score sheet
 - Game to 200, 300 or 500 points; adjustable computer speed
+- Your hand keeps the same suit order all hand, with spades on the left
 - The game is saved in the browser, so a reload picks up where you left off
 - Works on phones and desktops; no build step or dependencies
 
@@ -18,7 +19,7 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 Each player is dealt 13 cards and bids how many tricks they expect to win; partners' bids add up to the team contract.
 Players must follow the suit led if they can; spades are trumps and can't be led until they have been broken.
 A made contract scores 10 per trick bid plus 1 per extra trick (bag); a failed contract loses 10 per trick bid.
-Nil scores ±100 (blind nil ±200). Every 10 bags costs 100 points. The full rules are in the game's **Rules** dialog.
+Nil scores ±50 by default, or ±100 if chosen in Settings; blind nil scores double. Every 10 bags costs 100 points. The full rules are in the game's **Rules** dialog.
 
 ## Development
 
