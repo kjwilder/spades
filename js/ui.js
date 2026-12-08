@@ -6,7 +6,8 @@ import {
   suitOf, rankLabel, cardName, SUIT_SYMBOL, TEAM_NAMES, teamProgress, sortHand, handSuitOrder,
   dealtHand, nilValueOf, normalizeSeed, decodeDeal, encodeDeal,
 } from './engine.js';
-import { chooseBid, chooseBlindNil, choosePlaySearch } from './ai.js';
+import { chooseBid, chooseBlindNil, choosePlaySearch, DEFAULT_PARAMS } from './ai.js';
+import { noteBid, notePlay, archiveHand, allRecords, gameExport, recordToText } from './record.js';
 
 const GAME_KEY = 'spades.game.v1';
 const PREFS_KEY = 'spades.prefs.v1';
@@ -125,6 +126,7 @@ function advance() {
         if (ui.blindIntent) {
           ui.blindIntent = false;
           applyBid(state, 0, 0, true);
+          noteBid(state, 0, 'human');
           advance();
         }
         return; // waiting for the bid panel
@@ -132,7 +134,9 @@ function advance() {
       timer = setTimeout(() => {
         // North won't also go blind nil once you've committed to it.
         const blind = !(seat === 2 && ui.blindIntent) && chooseBlindNil(state, seat);
-        applyBid(state, seat, blind ? 0 : chooseBid(state, seat), blind);
+        const info = blind ? { reason: 'blind nil: team far behind and opponents near the target' } : {};
+        applyBid(state, seat, blind ? 0 : chooseBid(state, seat, DEFAULT_PARAMS, info), blind);
+        noteBid(state, seat, 'ai', info);
         advance();
       }, speed.ai);
       return;
@@ -147,7 +151,9 @@ function advance() {
         return;
       }
       timer = setTimeout(() => {
-        applyPlay(state, seat, choosePlaySearch(state, seat));
+        const explain = {};
+        applyPlay(state, seat, choosePlaySearch(state, seat, { explain }));
+        notePlay(state, 'ai', explain);
         advance();
       }, speed.ai);
       return;
@@ -166,9 +172,13 @@ function advance() {
       }, speed.trick);
       return;
     case 'handEnd':
+      archiveHand(state);
+      save();
       showHandResults();
       return;
     case 'gameOver':
+      archiveHand(state);
+      save();
       showGameOver();
       return;
   }
@@ -177,13 +187,20 @@ function advance() {
 function playHuman(card) {
   if (state.phase !== 'playing' || state.turn !== 0 || busy) return;
   if (!legalPlays(state, 0).includes(card)) return;
+  // Record what the computer would have played here, for comparison when reviewing the deal.
+  const explain = {};
+  const suggested = choosePlaySearch(state, 0, { explain });
   applyPlay(state, 0, card);
+  notePlay(state, 'human', { suggested, ...explain });
   advance();
 }
 
 function bidHuman(bid) {
   if (state.phase !== 'bidding' || state.turn !== 0) return;
+  const info = {};
+  const suggested = chooseBid(state, 0, DEFAULT_PARAMS, info);
   applyBid(state, 0, bid);
+  noteBid(state, 0, 'human', { suggested, ...info });
   advance();
 }
 
@@ -564,6 +581,69 @@ function showLastTrick() {
   openDialog('dlg-last');
 }
 
+// ---------------------------------------------------------------------------
+// Deal records
+// ---------------------------------------------------------------------------
+
+let recordList = [];
+
+function selectedRecord() {
+  return recordList[Number($('record-hand').value)] || recordList[recordList.length - 1];
+}
+
+function showRecord(handNo = null) {
+  recordList = allRecords(state);
+  const sel = $('record-hand');
+  sel.innerHTML = '';
+  recordList.forEach((r, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = `Hand ${r.handNo}${r.complete ? '' : ' (in progress)'}`;
+    sel.appendChild(opt);
+  });
+  const pick = handNo === null ? recordList.length - 1 : recordList.findIndex((r) => r.handNo === handNo);
+  sel.value = String(Math.max(0, pick));
+  renderRecord();
+  openDialog('dlg-record');
+}
+
+function renderRecord() {
+  $('record-status').textContent = '';
+  const r = selectedRecord();
+  $('record-text').textContent = r ? recordToText(r) : 'No hands played yet.';
+}
+
+function recordName(r) {
+  const tag = r.dealId || (r.seed ? `${r.seed}-${r.handNo}` : `hand${r.handNo}`);
+  return `spades-${tag}`.replace(/[^A-Za-z0-9_-]+/g, '_');
+}
+
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copy(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+    $('record-status').textContent = `${what} copied.`;
+  } catch {
+    // Clipboard unavailable (e.g. not a secure context): select the text so it can be copied by hand.
+    const pre = $('record-text');
+    pre.textContent = text;
+    getSelection().selectAllChildren(pre);
+    $('record-status').textContent = 'Copy blocked by the browser: the text is selected, press Ctrl+C / ⌘C.';
+  }
+}
+
+const recordJson = (r) => JSON.stringify(r, null, 2);
+
 // The rules describe the current game's nil value, which may differ from the saved settings.
 function showRules() {
   const value = nilValueOf(state.options);
@@ -627,6 +707,18 @@ $('btn-rules').addEventListener('click', showRules);
 $('btn-scores').addEventListener('click', showScores);
 $('btn-settings').addEventListener('click', showSettings);
 $('btn-last').addEventListener('click', showLastTrick);
+$('btn-record').addEventListener('click', () => showRecord());
+$('record-hand').addEventListener('change', renderRecord);
+$('record-copy-text').addEventListener('click', () => { const r = selectedRecord(); if (r) copy(recordToText(r), 'Text'); });
+$('record-copy-json').addEventListener('click', () => { const r = selectedRecord(); if (r) copy(recordJson(r), 'JSON'); });
+$('record-download').addEventListener('click', () => {
+  const r = selectedRecord();
+  if (r) download(`${recordName(r)}.json`, recordJson(r));
+});
+$('record-download-game').addEventListener('click', () => {
+  const g = gameExport(state);
+  download(`spades-game-${(g.seed || new Date().toISOString().slice(0, 10)).replace(/[^A-Za-z0-9_-]+/g, '_')}.json`, JSON.stringify(g, null, 2));
+});
 
 $('btn-hint').addEventListener('click', () => {
   if (state.phase === 'bidding' && state.turn === 0) hint = chooseBid(state, 0);
@@ -649,11 +741,19 @@ $('blind-no').addEventListener('click', () => {
   advance();
 });
 
-$('dlg-hand').addEventListener('close', continueToNextHand);
+$('dlg-hand').addEventListener('close', () => {
+  if ($('dlg-hand').returnValue === 'record') showRecord(state.handNo);
+  else continueToNextHand();
+});
+// Closing the record after reviewing a finished hand moves on to the next hand.
+$('dlg-record').addEventListener('close', () => {
+  if (state.phase === 'handEnd') continueToNextHand();
+});
 $('dlg-over').addEventListener('close', () => {
   const v = $('dlg-over').returnValue;
   if (v === 'new') startNewGame();
   else if (v === 'scores') showScores();
+  else if (v === 'record') showRecord(state.handNo);
 });
 
 $('settings-form').addEventListener('submit', (e) => {
