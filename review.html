@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Spades · Deal review</title>
+  <meta name="theme-color" content="#17130f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/review.css">
+  <script type="module" src="js/review.js"></script>
+</head>
+<body class="review">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="suit-S" viewBox="0 0 100 100"><path d="M50 5C62 22 94 40 94 62c0 13-10 22-22 22-8 0-15-4-19-11 1 10 5 17 13 22H34c8-5 12-12 13-22-4 7-11 11-19 11C16 84 6 75 6 62 6 40 38 22 50 5Z"/></symbol>
+    <symbol id="suit-H" viewBox="0 0 100 100"><path d="M50 90C20 64 6 47 6 29 6 15 17 6 29 6c9 0 17 5 21 13C54 11 62 6 71 6c12 0 23 9 23 23 0 18-14 35-44 61Z"/></symbol>
+    <symbol id="suit-D" viewBox="0 0 100 100"><path d="M50 4c8 18 21 34 36 46-15 12-28 28-36 46-8-18-21-34-36-46C29 38 42 22 50 4Z"/></symbol>
+    <symbol id="suit-C" viewBox="0 0 100 100"><circle cx="50" cy="27" r="21"/><circle cx="27" cy="59" r="21"/><circle cx="73" cy="59" r="21"/><circle cx="50" cy="50" r="12"/><path d="M47 56c0 21-4 32-13 39h32c-9-7-13-18-13-39Z"/></symbol>
+  </svg>
+
+  <header class="topbar review-top">
+    <h1 class="brand"><svg class="suit" viewBox="0 0 100 100" aria-hidden="true"><use href="#suit-S"/></svg>Deal review</h1>
+    <div class="deal-picker">
+      <select id="deal-select" aria-label="Deal to review"></select>
+      <span class="deal-meta" id="deal-meta"></span>
+    </div>
+    <nav class="menu">
+      <button type="button" id="btn-load">Load deal…</button>
+      <button type="button" id="btn-copy">Copy deal</button>
+      <a class="menu-link" href="./">Back to game</a>
+    </nav>
+  </header>
+
+  <div class="review-main">
+    <main class="table review-table" id="table">
+      <section class="rseat seat-north" data-seat="2"></section>
+      <section class="rseat seat-west" data-seat="1"></section>
+      <section class="rseat seat-east" data-seat="3"></section>
+      <section class="center" id="center">
+        <div class="trick" id="trick">
+          <div class="slot slot-2"></div>
+          <div class="slot slot-1"></div>
+          <div class="slot slot-3"></div>
+          <div class="slot slot-0"></div>
+        </div>
+        <div class="center-note" id="center-note"></div>
+      </section>
+      <section class="rseat seat-south" data-seat="0"></section>
+    </main>
+
+    <aside class="side">
+      <section class="step-info" id="step-info" aria-live="polite"></section>
+      <section>
+        <h2>Bidding</h2>
+        <div id="bid-log"></div>
+      </section>
+      <section>
+        <h2>Tricks</h2>
+        <div id="trick-log" class="scroll-x"></div>
+      </section>
+      <section class="tools">
+        <button type="button" id="btn-check">Check every decision against the AI</button>
+        <button type="button" id="btn-branch">Let the AI play on from here</button>
+        <button type="button" id="btn-original" hidden>Back to the recorded deal</button>
+        <label class="check"><input type="checkbox" id="show-played" checked> Show played cards in hands</label>
+        <p class="note" id="tools-note"></p>
+      </section>
+    </aside>
+  </div>
+
+  <div class="review-controls" role="toolbar" aria-label="Step through the deal">
+    <button type="button" id="btn-first" title="Start (Home)" aria-label="Start">⏮</button>
+    <button type="button" id="btn-prev-trick" title="Previous trick (Page Up / Shift+←)" aria-label="Previous trick">⏪</button>
+    <button type="button" id="btn-prev" title="Back one step (←)" aria-label="Back one step">◀</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Step">
+    <button type="button" id="btn-next" title="Forward one step (→)" aria-label="Forward one step">▶</button>
+    <button type="button" id="btn-next-trick" title="Next trick (Page Down / Shift+→)" aria-label="Next trick">⏩</button>
+    <button type="button" id="btn-last" title="End (End)" aria-label="End">⏭</button>
+    <span class="step-count" id="step-count"></span>
+  </div>
+
+  <dialog id="dlg-load" class="dialog">
+    <h2>Load a deal</h2>
+    <p>Paste a deal record or exported game (JSON), or a deal ID such as <code>N-1b4e…</code>. A deal ID alone is played out by the computer at all four seats.</p>
+    <form method="dialog">
+      <textarea id="load-text" rows="8" spellcheck="false" aria-label="Deal JSON or deal ID"></textarea>
+      <p><label>Or open a file: <input type="file" id="load-file" accept=".json,application/json,text/plain"></label></p>
+      <p class="error" id="load-error"></p>
+      <div class="dialog-actions">
+        <button value="cancel">Cancel</button>
+        <button class="primary" value="load" id="btn-load-ok">Load</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -113,6 +113,8 @@ button:focus-visible, .card:focus-visible { outline: 3px solid var(--brass); out
 
 .menu { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .menu button { background: none; border-color: transparent; color: var(--muted); padding: 5px 10px; }
+.menu .menu-link { color: var(--muted); padding: 5px 10px; text-decoration: none; border-radius: 8px; border: 1px solid transparent; }
+.menu .menu-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
 .menu button:hover:not(:disabled) { color: var(--ink); background: rgba(255, 255, 255, 0.08); border-color: transparent; }
 
 /* ---------- Table ---------- */

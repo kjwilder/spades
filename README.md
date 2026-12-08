@@ -12,6 +12,7 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 - Game to 200, 300 or 500 points; adjustable computer speed
 - Your hand keeps the same suit order all hand, with spades on the left
 - The game is saved in the browser, so a reload picks up where you left off
+- A **deal review** page (`review.html`, the **Review** link) that steps forward and back through a hand's bids and tricks with all four hands face up, shows the computer's recorded reasoning, recomputes what the AI would choose at each step, and can let the AI play on from any point
 - Works on phones and desktops; no build step or dependencies
 
 ## Rules summary
@@ -31,6 +32,8 @@ The site is plain HTML, CSS and ES modules:
 | `js/engine.js` | Rules: dealing, legal plays, trick winners, scoring (no DOM) |
 | `js/ai.js` | Computer bidding and card play |
 | `js/ui.js` | Rendering and the game loop |
+| `js/replay.js` | Replays a recorded deal step by step and recomputes the AI's choices (no DOM) |
+| `review.html`, `js/review.js`, `css/review.css` | The deal review page |
 
 ES modules don't load from `file://`, so serve the folder locally:
 
@@ -41,6 +44,15 @@ npm run sim -- 500   # play 500 computer-only games and print bidding/nil statis
 node tests/sim.js 300 random   # AI team vs a team playing random legal cards
 node tests/sim.js 50 search    # look-ahead player (used in the game) vs the rule-based player alone; slow
 ```
+
+## Reviewing a deal
+
+Open **Review** from the game (or `review.html`). It lists the deals saved in this browser, including the hand in progress. **Load deal…** takes a pasted or saved deal record (JSON, format `spades-deal`, or an exported game with several deals) or a bare deal ID; `review.html?deal=<deal ID>` does the same from a link. A deal ID alone is played out by the computer at all four seats.
+
+- ◀ ▶ (or the arrow keys) step one bid or card; ⏪ ⏩ (Shift+arrows, Page Up/Down) jump a trick; click any bid or card in the logs to jump to it.
+- Each step says whether the current AI makes the same choice there, including the rule-based pick when the look-ahead search overrode it.
+- **Check every decision against the AI** recomputes the whole hand and marks every step where the record and the AI differ. For a computer seat that means the AI code has changed since the deal was played.
+- **Let the AI play on from here** branches the deal: the computer plays all four seats from the current step to the end.
 
 ## Deploying
 
