@@ -4,7 +4,7 @@
 import {
   newGame, nextHand, applyBid, applyPlay, collectTrick, legalPlays, canBlindNil, currentWinner,
   suitOf, rankLabel, cardName, SUIT_SYMBOL, TEAM_NAMES, teamProgress, sortHand, handSuitOrder,
-  dealtHand, nilValueOf,
+  dealtHand, nilValueOf, normalizeSeed, decodeDeal, encodeDeal,
 } from './engine.js';
 import { chooseBid, chooseBlindNil, choosePlaySearch } from './ai.js';
 
@@ -25,7 +25,8 @@ let prefs = load(PREFS_KEY) || {};
 if (!('nilValue' in prefs)) delete prefs.blindNil;
 prefs = { ...DEFAULT_PREFS, ...prefs };
 let state = load(GAME_KEY);
-if (!state || state.version !== 1) state = freshGame();
+if (!state || state.version !== 1) state = null;
+state = gameFromUrl(state) || state || freshGame();
 let timer = null;
 let busy = false; // true while a trick-collect animation runs
 let hint = null; // suggested card or bid for the human
@@ -53,8 +54,42 @@ function save() {
   }
 }
 
-function freshGame() {
-  return newGame({ target: prefs.target, blindNil: prefs.blindNil, nilValue: prefs.nilValue });
+function freshGame(seed, deal) {
+  const options = { target: prefs.target, blindNil: prefs.blindNil, nilValue: prefs.nilValue };
+  return newGame(options, seed, { deal });
+}
+
+// ?seed=abc starts a game whose deals all come from that seed; ?deal=<deal ID> starts a game
+// whose first hand is that exact deal (combine with ?seed= to fix the later hands too).
+// Reloading the same URL resumes the saved game if it was started from it.
+// Returns a new game, or null to keep the saved one.
+function gameFromUrl(saved) {
+  const params = new URLSearchParams(location.search);
+  const rawSeed = params.get('seed');
+  const rawDeal = params.get('deal');
+  const seed = rawSeed === null ? null : normalizeSeed(rawSeed);
+  const decoded = rawDeal === null ? null : decodeDeal(rawDeal);
+  if (rawSeed !== null && !seed) console.warn(`Ignoring invalid seed "${rawSeed}"`);
+  if (rawDeal !== null && !decoded) console.warn(`Ignoring invalid deal ID "${rawDeal}"`);
+  const deal = decoded ? encodeDeal(decoded.hands, decoded.dealer) : null;
+  if (!seed && !deal) return null;
+  if (saved && (saved.startDeal ?? null) === deal && (!seed || saved.seed === seed)) return null;
+  return freshGame(seed ?? (deal ? deal.replace('-', '') : undefined), deal);
+}
+
+// Links that replay this game from its first hand, or replay one deal.
+function gameLink() {
+  return state.seed ? linkWith({ seed: state.seed, deal: state.startDeal }) : null;
+}
+function dealLink(dealId) {
+  return linkWith({ deal: dealId });
+}
+function linkWith(params) {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, v);
+  return url.href;
 }
 
 // Per-hand UI state lives on the game state so it survives a reload.
@@ -154,6 +189,8 @@ function bidHuman(bid) {
 
 function startNewGame() {
   closeAllDialogs();
+  // A new game gets a new random seed, so drop any ?seed= or ?deal= from the address bar.
+  if (location.search) history.replaceState(null, '', linkWith({}));
   state = freshGame();
   shownTrick = [];
   advance();
@@ -449,7 +486,7 @@ function resultTable(result) {
 function showHandResults() {
   const r = state.lastResult;
   $('hand-title').textContent = `Hand ${r.handNo} results`;
-  $('hand-body').innerHTML = resultTable(r);
+  $('hand-body').innerHTML = resultTable(r) + dealNote(r.dealId);
   openDialog('dlg-hand');
 }
 
@@ -462,6 +499,23 @@ function showGameOver() {
   openDialog('dlg-over');
 }
 
+function dealNote(dealId) {
+  if (!dealId) return '';
+  return `<p class="note game-id">Deal <code>${dealId}</code> · <a class="replay" href="${dealLink(dealId)}">replay this deal</a></p>`;
+}
+
+function gameInfo() {
+  const parts = [];
+  if (state.seed) {
+    parts.push(`Game seed <code>${state.seed}</code> · <a class="replay" href="${gameLink()}">replay this game</a>`);
+  }
+  if (state.startDeal) parts.push(`Started from deal <code>${state.startDeal}</code>`);
+  if (state.dealId && state.phase !== 'gameOver' && state.phase !== 'handEnd') {
+    parts.push(`Hand ${state.handNo}: deal <code>${state.dealId}</code>`);
+  }
+  return parts.length ? `<p class="note game-id">${parts.join('<br>')}</p>` : '';
+}
+
 function showScores() {
   const rows = state.history.map((h) => {
     const cells = [0, 1].map((t) => {
@@ -470,7 +524,8 @@ function showScores() {
       const won = seats.map((s) => h.tricks[s]).join('+');
       return `<td>${bids}</td><td>${won}</td><td${cls(h.teams[t].points)}>${signed(h.teams[t].points)}</td><td>${h.scores[t]}</td>`;
     });
-    return `<tr><td>${h.handNo}</td>${cells.join('')}</tr>`;
+    const hand = h.dealId ? `<a class="replay" href="${dealLink(h.dealId)}" title="Replay deal ${h.dealId}">${h.handNo}</a>` : h.handNo;
+    return `<tr><td>${hand}</td>${cells.join('')}</tr>`;
   });
   $('scores-body').innerHTML = state.history.length
     ? `<table class="results">
@@ -481,6 +536,7 @@ function showScores() {
         <tbody>${rows.join('')}</tbody></table>
         <p class="note">Bags now: You &amp; North ${state.bags[0]}, West &amp; East ${state.bags[1]}. Playing to ${state.options.target}, nil worth ${nilValueOf(state.options)}.</p>`
     : '<p>No hands completed yet.</p>';
+  $('scores-body').insertAdjacentHTML('beforeend', gameInfo());
   openDialog('dlg-scores');
 }
 
@@ -539,7 +595,33 @@ $('btn-new').addEventListener('click', () => {
   else startNewGame();
 });
 $('dlg-confirm').addEventListener('close', () => {
-  if ($('dlg-confirm').returnValue === 'ok') startNewGame();
+  const url = pendingReplay;
+  pendingReplay = null;
+  if ($('dlg-confirm').returnValue !== 'ok') return;
+  if (url) replay(url);
+  else startNewGame();
+});
+
+// Replay links restart from a seed or deal. The saved game is dropped first, since reloading
+// a URL that matches the saved game would otherwise resume it.
+let pendingReplay = null;
+function replay(url) {
+  clearTimeout(timer);
+  timer = null;
+  try { localStorage.removeItem(GAME_KEY); } catch { /* ignore */ }
+  location.href = url;
+}
+document.addEventListener('click', (e) => {
+  const link = e.target.closest?.('a.replay');
+  if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (gameInProgress()) {
+    closeAllDialogs();
+    pendingReplay = link.href;
+    openDialog('dlg-confirm');
+  } else {
+    replay(link.href);
+  }
 });
 $('btn-rules').addEventListener('click', showRules);
 $('btn-scores').addEventListener('click', showScores);

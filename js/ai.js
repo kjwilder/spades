@@ -7,7 +7,7 @@
 
 import {
   SUITS, makeDeck, suitOf, rankOf, teamOf, partnerOf, nextSeat,
-  legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyPlay, collectTrick,
+  legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyPlay, collectTrick, seededRng,
 } from './engine.js';
 
 const bySuit = (hand) => {
@@ -488,17 +488,6 @@ export const SEARCH_DEFAULTS = {
   gameBonus: 250, // value of ending the game as the winner
 };
 
-function seededRandom(text) {
-  let seed = 2166136261;
-  for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
-  return function () {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // Deals the unseen cards to the other seats. Returns null if no consistent deal was found.
 function sampleDeal(state, seat, k, rng) {
   const others = [0, 1, 2, 3].filter((s) => s !== seat);
@@ -586,7 +575,7 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
   const candidates = [...groups.values()];
   if (candidates.length === 1) return base;
 
-  const rng = opts.rng || seededRandom(seat + state.played.map((p) => p.card).join('') + state.hands[seat].join(''));
+  const rng = opts.rng || seededRng(seat + state.played.map((p) => p.card).join('') + state.hands[seat].join(''));
   const totals = candidates.map(() => 0);
   let done = 0;
   for (let i = 0; i < opts.samples; i++) {
