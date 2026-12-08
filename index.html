@@ -37,6 +37,7 @@
     </div>
     <nav class="menu">
       <button type="button" id="btn-scores">Scores</button>
+      <button type="button" id="btn-record">Record</button>
       <button type="button" id="btn-rules">Rules</button>
       <button type="button" id="btn-settings" aria-label="Settings">Settings</button>
       <button type="button" id="btn-new">New game</button>
@@ -108,6 +109,7 @@
     <h2 id="hand-title">Hand results</h2>
     <div id="hand-body"></div>
     <form method="dialog" class="dialog-actions">
+      <button id="btn-hand-record" value="record">Deal record</button>
       <button class="primary" id="btn-next-hand" value="next">Next hand</button>
     </form>
   </dialog>
@@ -117,6 +119,7 @@
     <div id="over-body"></div>
     <form method="dialog" class="dialog-actions">
       <button id="btn-over-scores" value="scores">Score sheet</button>
+      <button id="btn-over-record" value="record">Deal record</button>
       <button class="primary" id="btn-over-new" value="new">New game</button>
     </form>
   </dialog>
@@ -125,6 +128,23 @@
     <h2>Score sheet</h2>
     <div id="scores-body" class="scroll-x"></div>
     <form method="dialog" class="dialog-actions"><button class="primary">Close</button></form>
+  </dialog>
+
+  <dialog id="dlg-record" class="dialog dialog-wide">
+    <h2>Deal record</h2>
+    <div class="record-controls">
+      <label>Hand <select id="record-hand"></select></label>
+      <span class="note" id="record-status" aria-live="polite"></span>
+    </div>
+    <pre class="record-text" id="record-text" tabindex="0"></pre>
+    <p class="note">Every bid and card, with the computer players' reasoning. Copy or download it to review a hand or share it for analysis.</p>
+    <div class="dialog-actions">
+      <button type="button" id="record-copy-text">Copy text</button>
+      <button type="button" id="record-copy-json">Copy JSON</button>
+      <button type="button" id="record-download">Download hand</button>
+      <button type="button" id="record-download-game">Download game</button>
+      <form method="dialog"><button class="primary">Close</button></form>
+    </div>
   </dialog>
 
   <dialog id="dlg-last" class="dialog dialog-small">

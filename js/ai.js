@@ -18,6 +18,7 @@ const bySuit = (hand) => {
 };
 const lowest = (cards) => cards.reduce((a, b) => (rankOf(b) < rankOf(a) ? b : a));
 const highest = (cards) => cards.reduce((a, b) => (rankOf(b) > rankOf(a) ? b : a));
+const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : String(x));
 
 // Tunable strategy parameters (tests/sim.js can compare variants).
 export const DEFAULT_PARAMS = {
@@ -112,7 +113,8 @@ export function chooseBlindNil(state, seat) {
   return deficit >= 250 && oppsNearWin && state.bids[partnerOf(seat)] !== 0;
 }
 
-export function chooseBid(state, seat, params = DEFAULT_PARAMS) {
+// Pass an object as `info` to receive the reasoning behind the bid (used for deal records).
+export function chooseBid(state, seat, params = DEFAULT_PARAMS, info = null) {
   const hand = state.hands[seat];
   const t = teamOf(seat);
   const partner = partnerOf(seat);
@@ -120,6 +122,8 @@ export function chooseBid(state, seat, params = DEFAULT_PARAMS) {
   const oppBids = [nextSeat(seat), partnerOf(nextSeat(seat))].map((s) => state.bids[s]);
   const known = state.bids.filter((b) => b !== null);
   const est = estimateTricks(hand);
+  const note = (fields) => { if (info) Object.assign(info, fields); };
+  note({ estimate: round2(est), nilDanger: round2(nilDanger(hand)) });
 
   // Nil: needs a safe hand; more attractive when partner is strong or we're behind.
   if (partnerBid !== 0) {
@@ -130,20 +134,28 @@ export function chooseBid(state, seat, params = DEFAULT_PARAMS) {
     const lead = state.scores[t] - state.scores[1 - t];
     if (lead <= -150) limit += 0.25;
     else if (lead >= 150) limit -= 0.2;
-    if (est <= 2 && nilDanger(hand) <= limit) return 0;
+    note({ nilLimit: round2(limit) });
+    if (est <= 2 && nilDanger(hand) <= limit) {
+      note({ reason: 'nil: estimate at most 2 and nil danger within limit' });
+      return 0;
+    }
   }
 
   let adjusted = est;
   if (oppBids.includes(0)) adjusted += 0.3; // a nil opponent won't compete for tricks
   if (state.bags[t] >= 7) adjusted += 0.3; // near the bag penalty, lean toward the higher bid
   let bid = Math.floor(adjusted + params.bidRound);
+  const reasons = [];
+  if (oppBids.includes(0)) reasons.push('+0.3 for an opponent nil');
+  if (state.bags[t] >= 7) reasons.push('+0.3 near the bag limit');
 
   // Last to bid: trim the bid when the table is overbid, stretch it when tricks are spare.
   if (known.length === 3) {
     const others = known.reduce((a, b) => a + b, 0);
-    if (others + bid >= 14) bid -= 1;
-    else if (others + bid <= 9 && adjusted - bid >= 0.2) bid += 1;
+    if (others + bid >= 14) { reasons.push(`last to bid, table would total ${others + bid}: -1`); bid -= 1; }
+    else if (others + bid <= 9 && adjusted - bid >= 0.2) { reasons.push(`last to bid, table would total ${others + bid}: +1`); bid += 1; }
   }
+  note({ adjusted: round2(adjusted), reason: [`floor(adjusted + ${params.bidRound})`, ...reasons].join('; ') });
   return Math.max(1, Math.min(13, bid));
 }
 
@@ -230,20 +242,24 @@ function wantTricks(ctx, mine, theirs, params) {
   return 'duck';
 }
 
-export function choosePlay(state, seat, params = DEFAULT_PARAMS) {
+// Pass an object as `info` to receive which rule chose the card (used for deal records).
+export function choosePlay(state, seat, params = DEFAULT_PARAMS, info = null) {
   const legal = legalPlays(state, seat);
-  if (legal.length === 1) return legal[0];
+  const note = (mode) => { if (info) info.mode = mode; };
+  if (legal.length === 1) { note('only legal card'); return legal[0]; }
   const ctx = buildContext(state, seat, params);
-  if (ctx.nilAlive(seat)) return playNil(ctx, legal);
+  if (info) Object.assign(info, { want: ctx.want, need: ctx.need, oppNeed: ctx.oppNeed });
+  if (ctx.nilAlive(seat)) { note('own nil'); return playNil(ctx, legal); }
   if (params.coverNil && ctx.nilAlive(ctx.partner)) {
     const card = coverPartnerNil(ctx, legal);
-    if (card) return card;
+    if (card) { note('cover partner nil'); return card; }
   }
   const nilOpp = ctx.opps.find(ctx.nilAlive);
   if (params.attackNil && nilOpp !== undefined && !(ctx.need > 0 && ctx.need >= ctx.tricksLeft - 1)) {
     const card = attackNil(ctx, legal, nilOpp);
-    if (card) return card;
+    if (card) { note('attack nil'); if (info) info.nilSeat = nilOpp; return card; }
   }
+  note(ctx.want === 'win' ? 'play to win' : 'play to duck');
   return ctx.want === 'win' ? playToWin(ctx, legal) : playToDuck(ctx, legal);
 }
 
@@ -566,11 +582,15 @@ function rollout(state, seat, hands, card, params, opts) {
   return v;
 }
 
+// Pass `explain: {}` in options to receive the rule-based choice and each candidate's
+// average search result (used for deal records).
 export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PARAMS) {
+  const info = options.explain || null;
   const legal = legalPlays(state, seat);
-  if (legal.length === 1) return legal[0];
+  if (legal.length === 1) { if (info) info.mode = 'only legal card'; return legal[0]; }
   const opts = { ...SEARCH_DEFAULTS, ...options };
-  const base = choosePlay(state, seat, params);
+  const base = choosePlay(state, seat, params, info);
+  if (info) info.ruleCard = base;
   const k = knowledge(state, seat);
   const others = [0, 1, 2, 3].filter((s) => s !== seat);
   // Positions that aren't a real mid-hand state (e.g. hand-built tests) fall back to the rules.
@@ -601,5 +621,15 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
   candidates.forEach((c, j) => {
     if (totals[j] > bestTotal) { best = c; bestTotal = totals[j]; }
   });
+  if (info) {
+    info.search = {
+      samples: done,
+      margin: opts.margin,
+      candidates: candidates.map((c, j) => ({ card: c, avg: round2(totals[j] / done) }))
+        .sort((a, b) => b.avg - a.avg),
+      chosen: best,
+      overrodeRule: best !== base,
+    };
+  }
   return best;
 }
