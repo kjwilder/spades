@@ -420,3 +420,6 @@ select { font: inherit; color: var(--ink); background: #120e0b; border: 1px soli
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.game-id code { font-size: 12px; user-select: all; word-break: break-all; }
+.game-id a, .results a { color: inherit; }

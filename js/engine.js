@@ -79,25 +79,130 @@ export function dealtHand(state, seat) {
   return [...state.hands[seat], ...state.played.filter((p) => p.seat === seat).map((p) => p.card)];
 }
 
-export function newGame(options = {}, rng = Math.random) {
+// ---------------------------------------------------------------------------
+// Seeds and deal IDs
+// ---------------------------------------------------------------------------
+//
+// Every game has a seed, a short string. Hand n of the game is dealt from seededRng(`${seed}/${n}`),
+// so the seed alone fixes every deal of the game, and the first dealer comes from seededRng(seed).
+//
+// Each deal also gets a deal ID that spells out the deal without any random number generator:
+// the dealer's initial (S, W, N or E), a dash, then 26 hex digits. Read as base-4 digits, two
+// per hex digit (high bits first), they give the seat (0 = South, 1 = West, 2 = North, 3 = East)
+// holding each card in deck order: ♠2..♠A, ♥2..♥A, ♣2..♣A, ♦2..♦A.
+// Example: "N-0000001555555aaaaaabffffff" is North dealing, with all the spades to South,
+// hearts to West, clubs to North and diamonds to East.
+
+const SEAT_INITIALS = ['S', 'W', 'N', 'E'];
+const SEED_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'; // no l, o, 0, 1
+
+// A small, fast PRNG (FNV-1a hash of the text feeding mulberry32). Returns numbers in [0, 1).
+export function seededRng(text) {
+  let seed = 2166136261;
+  text = String(text);
+  for (let i = 0; i < text.length; i++) seed = Math.imul(seed ^ text.charCodeAt(i), 16777619);
+  return function () {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// A fresh random seed of 8 characters, using crypto randomness where it exists.
+export function randomSeed(length = 8) {
+  const bytes = new Uint8Array(length);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => SEED_ALPHABET[b % SEED_ALPHABET.length]).join('');
+}
+
+// Seeds are what a person might type into a URL: letters, digits, '-' and '_', up to 64.
+export function normalizeSeed(text) {
+  const seed = String(text ?? '').trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(seed) ? seed : null;
+}
+
+export function encodeDeal(hands, dealer) {
+  const owner = new Map();
+  hands.forEach((hand, seat) => { for (const c of hand) owner.set(c, seat); });
+  const deck = makeDeck();
+  if (owner.size !== 52 || hands.some((h) => h.length !== 13) || deck.some((c) => !owner.has(c))) {
+    throw new Error('A deal needs four 13-card hands holding the whole deck');
+  }
+  let hex = '';
+  for (let i = 0; i < 52; i += 2) hex += (owner.get(deck[i]) * 4 + owner.get(deck[i + 1])).toString(16);
+  return `${SEAT_INITIALS[dealer]}-${hex}`;
+}
+
+// Returns { dealer, hands } (hands sorted), or null if `id` is not a valid deal ID.
+export function decodeDeal(id) {
+  const m = /^([SWNE])-?([0-9a-f]{26})$/i.exec(String(id ?? '').trim());
+  if (!m) return null;
+  const dealer = SEAT_INITIALS.indexOf(m[1].toUpperCase());
+  const hands = [[], [], [], []];
+  const deck = makeDeck();
+  const hex = m[2].toLowerCase();
+  for (let i = 0; i < 26; i++) {
+    const v = parseInt(hex[i], 16);
+    hands[v >> 2].push(deck[2 * i]);
+    hands[v & 3].push(deck[2 * i + 1]);
+  }
+  if (hands.some((h) => h.length !== 13)) return null;
+  return { dealer, hands: hands.map((h) => sortHand(h)) };
+}
+
+// The first dealer of a game played from `seed`.
+export function firstDealer(seed) {
+  return Math.floor(seededRng(seed)() * 4);
+}
+
+// The deal ID of hand `handNo` (1, 2, ...) of a game played from `seed`, before any ?deal= override.
+export function dealIdFor(seed, handNo) {
+  const dealer = (firstDealer(seed) + handNo - 1) % 4;
+  return encodeDeal(dealHands(seededRng(`${seed}/${handNo}`)), dealer);
+}
+
+function dealHands(rng) {
+  const deck = shuffle(makeDeck(), rng);
+  return [0, 1, 2, 3].map((i) => sortHand(deck.slice(i * 13, i * 13 + 13)));
+}
+
+// Starts a game. The second argument picks the deals:
+//  - a seed string (or nothing, for a random seed): every deal comes from the seed;
+//  - a function returning numbers in [0, 1): deals are drawn from it (used by tests and the simulator).
+// Pass { deal: dealId } as the third argument to play that exact deal as the first hand;
+// later hands then come from the seed as usual.
+export function newGame(options = {}, seedOrRng, { deal = null } = {}) {
+  const rng = typeof seedOrRng === 'function' ? seedOrRng : null;
+  const seed = rng ? null : (normalizeSeed(seedOrRng) ?? randomSeed());
+  const fixed = deal ? decodeDeal(deal) : null;
+  if (deal && !fixed) throw new Error(`Invalid deal ID ${deal}`);
   const state = {
     version: 1,
     options: { ...DEFAULT_OPTIONS, ...options },
+    seed,
+    startDeal: fixed ? encodeDeal(fixed.hands, fixed.dealer) : null,
     scores: [0, 0],
     bags: [0, 0],
-    dealer: Math.floor(rng() * 4),
+    dealer: fixed ? fixed.dealer : rng ? Math.floor(rng() * 4) : firstDealer(seed),
     handNo: 0,
     history: [],
     winner: null,
   };
-  startHand(state, rng);
+  startHand(state, rng || undefined, fixed ? fixed.hands : undefined);
   return state;
 }
 
-export function startHand(state, rng = Math.random) {
-  const deck = shuffle(makeDeck(), rng);
+// Deals the next hand: from `hands` if given, else from `rng` if given, else from the game's seed.
+export function startHand(state, rng, hands) {
   state.handNo += 1;
-  state.hands = [0, 1, 2, 3].map((i) => sortHand(deck.slice(i * 13, i * 13 + 13)));
+  if (!hands) {
+    if (!rng && state.seed) rng = seededRng(`${state.seed}/${state.handNo}`);
+    hands = dealHands(rng || Math.random);
+  }
+  state.hands = hands.map((h) => sortHand(h));
+  state.dealId = encodeDeal(state.hands, state.dealer);
   state.bids = [null, null, null, null];
   state.blind = [false, false, false, false];
   state.tricks = [0, 0, 0, 0];
@@ -113,7 +218,7 @@ export function startHand(state, rng = Math.random) {
   return state;
 }
 
-export function nextHand(state, rng = Math.random) {
+export function nextHand(state, rng) {
   if (state.phase !== 'handEnd') throw new Error('Hand is not finished');
   state.dealer = nextSeat(state.dealer);
   return startHand(state, rng);
@@ -261,6 +366,7 @@ export function finishHand(state) {
   const result = {
     handNo: state.handNo,
     dealer: state.dealer,
+    dealId: state.dealId,
     bids: state.bids.slice(),
     blind: state.blind.slice(),
     tricks: state.tricks.slice(),

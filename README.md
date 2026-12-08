@@ -12,7 +12,18 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 - Game to 200, 300 or 500 points; adjustable computer speed
 - Your hand keeps the same suit order all hand, with spades on the left
 - The game is saved in the browser, so a reload picks up where you left off
+- Every game has a seed that fixes all of its deals, and every hand has a deal ID that spells out the deal; both are on the score sheet
 - Works on phones and desktops; no build step or dependencies
+
+## Seeds and deal IDs
+
+Add `?seed=<seed>` to the address to play a game whose deals all come from that seed (letters, digits, `-` and `_`); without one, each new game gets a random seed.
+Add `?deal=<deal ID>` to play one exact deal as the first hand (add `&seed=` too to fix the later hands).
+Reloading the same address resumes the game; **New game** drops the parameters and picks a new random seed.
+
+A deal ID such as `N-0000001555555aaaaaabffffff` is the dealer's initial (S, W, N or E), a dash, and 26 hex digits.
+Each hex digit is two base-4 digits, high bits first, giving the seat (0 = South, 1 = West, 2 = North, 3 = East) that holds each card in the order ♠2…♠A, ♥2…♥A, ♣2…♣A, ♦2…♦A.
+That example has North dealing, with all the spades to South, hearts to West, clubs to North and diamonds to East.
 
 ## Rules summary
 
