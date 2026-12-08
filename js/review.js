@@ -300,8 +300,10 @@ function aiBlock(ai) {
       const cands = (v.candidates || []).map((c) =>
         `<li${c.card === v.chosen ? ' class="chosen"' : ''}>${ct(c.card)} <span class="num">${typeof c.avg === 'number' ? signed(Math.round(c.avg * 10) / 10) : esc(c.avg)}</span></li>`).join('');
       rows.push(`<dt>search</dt><dd>${v.samples ?? '?'} deals, margin ${v.margin ?? '?'}${cands ? `<ul class="cands">${cands}</ul>` : ''}</dd>`);
-    } else if (k === 'ruleCard') {
-      rows.push(`<dt>rule pick</dt><dd>${ct(v)}</dd>`);
+    } else if (typeof v === 'string' && /^[SHCD]([2-9]|1[0-4])$/.test(v)) {
+      rows.push(`<dt>${k === 'ruleCard' ? 'rule pick' : esc(k)}</dt><dd>${ct(v)}</dd>`);
+    } else if (k === 'nilSeat' && SEATS[v]) {
+      rows.push(`<dt>nil seat</dt><dd>${SEATS[v]}</dd>`);
     } else {
       const val = typeof v === 'number' ? Math.round(v * 100) / 100 : typeof v === 'object' ? JSON.stringify(v) : v;
       rows.push(`<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`);
