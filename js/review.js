@@ -298,8 +298,9 @@ function aiBlock(ai) {
   for (const [k, v] of Object.entries(ai)) {
     if (k === 'search' && v && typeof v === 'object') {
       const cands = (v.candidates || []).map((c) =>
-        `<li${c.card === v.chosen ? ' class="chosen"' : ''}>${ct(c.card)} <span class="num">${typeof c.avg === 'number' ? signed(Math.round(c.avg * 10) / 10) : esc(c.avg)}</span></li>`).join('');
-      rows.push(`<dt>search</dt><dd>${v.samples ?? '?'} deals, margin ${v.margin ?? '?'}${cands ? `<ul class="cands">${cands}</ul>` : ''}</dd>`);
+        `<li${c.card === v.chosen ? ' class="chosen"' : ''}>${ct(c.card)} <span class="num"${typeof c.se === 'number' ? ' title="± is the standard error of its gain over the rule pick"' : ''}>${typeof c.avg === 'number' ? signed(Math.round(c.avg * 10) / 10) : esc(c.avg)}${typeof c.se === 'number' ? ` ±${Math.round(c.se * 10) / 10}` : ''}</span></li>`).join('');
+      const test = typeof v.z === 'number' && v.z > 0 ? ` and ${v.z} standard errors` : '';
+      rows.push(`<dt>search</dt><dd>${v.samples ?? '?'} deals, margin ${v.margin ?? '?'}${test}${cands ? `<ul class="cands">${cands}</ul>` : ''}</dd>`);
     } else if (typeof v === 'string' && /^[SHCD]([2-9]|1[0-4])$/.test(v)) {
       rows.push(`<dt>${k === 'ruleCard' ? 'rule pick' : esc(k)}</dt><dd>${ct(v)}</dd>`);
     } else if (k === 'nilSeat' && SEATS[v]) {

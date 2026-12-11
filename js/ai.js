@@ -494,12 +494,17 @@ function playToDuck(ctx, legal) {
 // choosePlay() above is a fast rule-based player. choosePlaySearch() uses it as a starting
 // point and then checks it: it deals the unseen cards at random to the other three players
 // (respecting hand sizes and the suits each has shown out of), plays every candidate card to
-// the end of the hand with all four seats following the rules above, and keeps the card with
-// the best average result. It still never looks at the real hidden hands.
+// the end of the hand with all four seats following the rules above, and compares each card's
+// result with the rule-based card's on the same deals. A card replaces the rule-based choice
+// only if it is clearly better: one deal can swing the result by 100 points or more, so a lead
+// of a few points over a couple of dozen deals is often just luck. It still never looks at the
+// real hidden hands.
 
 export const SEARCH_DEFAULTS = {
-  samples: 24, // random deals tried per decision
+  samples: 24, // random deals tried per decision, and per extra batch when the result is unclear
+  maxSamples: 96, // most deals tried while a card leads the rule-based choice but not clearly yet
   margin: 2, // points a card must beat the rule-based choice by, on average, to replace it
+  z: 2, // ...and by this many standard errors of that average gain (0 turns the check off)
   bagCost: 6, // future cost of each bag, on top of the point it scores now
   gameBonus: 250, // value of ending the game as the winner
 };
@@ -578,44 +583,78 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
   const legal = legalPlays(state, seat);
   if (legal.length === 1) { if (info) info.mode = 'only legal card'; return legal[0]; }
   const opts = { ...SEARCH_DEFAULTS, ...options };
-  const base = choosePlay(state, seat, params, info);
-  if (info) info.ruleCard = base;
+  const ruleCard = choosePlay(state, seat, params, info);
+  if (info) info.ruleCard = ruleCard;
   const k = knowledge(state, seat);
   const others = [0, 1, 2, 3].filter((s) => s !== seat);
   // Positions that aren't a real mid-hand state (e.g. hand-built tests) fall back to the rules.
-  if (k.unknown.length !== others.reduce((n, s) => n + state.hands[s].length, 0)) return base;
+  if (k.unknown.length !== others.reduce((n, s) => n + state.hands[s].length, 0)) return ruleCard;
 
-  // Touching cards (no unseen card between them) are equivalent: try one from each group.
+  // Touching cards (no unseen card between them) take the same tricks, so only one card from
+  // each group is tried. Which one is played still tells the others something, so pick it by
+  // convention: the top of a sequence when leading (partner can then place the cards below it),
+  // the lowest of equals when following.
   const ctx = { k };
   const groups = new Map();
   for (const c of legal) {
     const key = lowestEquivalent(ctx, legal, c);
-    if (!groups.has(key) || c === base) groups.set(key, c);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
   }
-  const candidates = [...groups.values()];
+  const conventional = (cards) => (state.trick.length ? lowest(cards) : highest(cards));
+  const candidates = [...groups.values()].map(conventional);
+  const base = conventional(groups.get(lowestEquivalent(ctx, legal, ruleCard)));
   if (candidates.length === 1) return base;
 
   const rng = opts.rng || seededRng(seat + state.played.map((p) => p.card).join('') + state.hands[seat].join(''));
+  const b = candidates.indexOf(base);
   const totals = candidates.map(() => 0);
+  const squares = candidates.map(() => 0); // sum over deals of (card's result - base's result)^2
   let done = 0;
-  for (let i = 0; i < opts.samples; i++) {
+  // Average gain of candidate j over the base card on the same deals, and its standard error.
+  const gain = (j) => {
+    const mean = (totals[j] - totals[b]) / done;
+    const variance = done > 1 ? Math.max(0, (squares[j] - done * mean * mean) / (done - 1)) : Infinity;
+    return { mean, se: Math.sqrt(variance / done) };
+  };
+  const proven = (j) => {
+    const { mean, se } = gain(j);
+    return j !== b && mean > opts.margin && (opts.z <= 0 || mean > opts.z * se);
+  };
+  // Could more deals change the decision? Only if a card leads the base and every proven card
+  // by more than the margin without having proved itself.
+  const unsettled = () => {
+    const bar = Math.max(opts.margin, ...candidates.map((c, j) => (proven(j) ? gain(j).mean : -Infinity)));
+    return candidates.some((c, j) => j !== b && !proven(j) && gain(j).mean > bar);
+  };
+  let target = opts.samples;
+  while (done < target) {
     const hands = sampleDeal(state, seat, k, rng);
     if (!hands) break;
-    candidates.forEach((c, j) => { totals[j] += rollout(state, seat, hands, c, params, opts); });
+    const results = candidates.map((c) => rollout(state, seat, hands, c, params, opts));
+    results.forEach((v, j) => { totals[j] += v; squares[j] += (v - results[b]) ** 2; });
     done++;
+    if (done === target && target < opts.maxSamples && unsettled()) {
+      target = Math.min(opts.maxSamples, target + opts.samples);
+    }
   }
   if (!done) return base;
-  const baseTotal = totals[candidates.indexOf(base)];
-  let best = base, bestTotal = baseTotal + opts.margin * done;
+  let best = base, bestGain = -Infinity;
   candidates.forEach((c, j) => {
-    if (totals[j] > bestTotal) { best = c; bestTotal = totals[j]; }
+    if (proven(j) && gain(j).mean > bestGain) { best = c; bestGain = gain(j).mean; }
   });
   if (info) {
     info.search = {
       samples: done,
       margin: opts.margin,
-      candidates: candidates.map((c, j) => ({ card: c, avg: round2(totals[j] / done) }))
-        .sort((a, b) => b.avg - a.avg),
+      z: opts.z,
+      // avg: average result; se: standard error of its gain over the base card (rule-based choice).
+      candidates: candidates.map((c, j) => {
+        const { se } = gain(j);
+        return j === b || !Number.isFinite(se)
+          ? { card: c, avg: round2(totals[j] / done) }
+          : { card: c, avg: round2(totals[j] / done), se: round2(se) };
+      }).sort((x, y) => y.avg - x.avg),
       chosen: best,
       overrodeRule: best !== base,
     };
