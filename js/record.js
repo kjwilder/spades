@@ -128,7 +128,8 @@ function playReason(p) {
   if (ai.want && ai.mode !== 'only legal card') parts.push(`team wants to ${ai.want}, needs ${ai.need}, opponents need ${ai.oppNeed}`);
   if (ai.ruleCard && ai.ruleCard !== (ai.suggested || p.card)) parts.push(`rules chose ${cardStr(ai.ruleCard)}`);
   if (ai.search) {
-    const list = ai.search.candidates.map((c) => `${cardStr(c.card)} ${c.avg > 0 ? '+' : ''}${c.avg}`).join(', ');
+    const list = ai.search.candidates
+      .map((c) => `${cardStr(c.card)} ${c.avg > 0 ? '+' : ''}${c.avg}${typeof c.se === 'number' ? ` ±${c.se}` : ''}`).join(', ');
     parts.push(`search over ${ai.search.samples} deals: ${list}${ai.search.overrodeRule ? ' (overrode the rules)' : ''}`);
   }
   return parts.join('; ');
