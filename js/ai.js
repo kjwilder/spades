@@ -24,6 +24,8 @@ const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : String(x
 export const DEFAULT_PARAMS = {
   bidRound: 0.2, // added to the trick estimate before rounding down
   nilLimit: 1.2, // highest nilDanger() accepted for a nil bid
+  partnerDiscount: 1, // 0..1: how far to scale the estimate down behind a partner's above-average bid
+  capVsNil: true, // keep the team contract at 12 or less against an opponent's nil
   attackNil: true, // play to set an opponent's nil
   coverNil: true, // play to protect a partner's nil
   avoidBags: true, // duck tricks once the contract is safe
@@ -33,6 +35,8 @@ export const DEFAULT_PARAMS = {
 // ---------------------------------------------------------------------------
 // Bidding
 // ---------------------------------------------------------------------------
+
+const AVERAGE_TRICKS = 13 / 4;
 
 // Estimated tricks for a hand, as a fractional number.
 export function estimateTricks(hand) {
@@ -142,12 +146,24 @@ export function chooseBid(state, seat, params = DEFAULT_PARAMS, info = null) {
   }
 
   let adjusted = est;
-  if (oppBids.includes(0)) adjusted += 0.3; // a nil opponent won't compete for tricks
-  if (state.bags[t] >= 7) adjusted += 0.3; // near the bag penalty, lean toward the higher bid
-  let bid = Math.floor(adjusted + params.bidRound);
   const reasons = [];
-  if (oppBids.includes(0)) reasons.push('+0.3 for an opponent nil');
-  if (state.bags[t] >= 7) reasons.push('+0.3 near the bag limit');
+  // Partner's tricks come out of the same 13, and their winners and ruffs overlap ours, so a partner
+  // who bid more than an average hand leaves fewer for us. A low partner bid doesn't make our hand
+  // stronger, so there is no matching increase.
+  if (partnerBid > AVERAGE_TRICKS && params.partnerDiscount > 0) {
+    const scale = 1 - params.partnerDiscount * (1 - (13 - partnerBid) / (13 - AVERAGE_TRICKS));
+    adjusted *= scale;
+    reasons.push(`×${round2(scale)} for partner's bid of ${partnerBid}`);
+  }
+  if (oppBids.includes(0)) { adjusted += 0.3; reasons.push('+0.3 for an opponent nil'); } // a nil opponent won't compete for tricks
+  if (state.bags[t] >= 7) { adjusted += 0.3; reasons.push('+0.3 near the bag limit'); } // near the bag penalty, lean toward the higher bid
+  let bid = Math.floor(adjusted + params.bidRound);
+
+  // Against a nil, a team contract of 13 is made only if the nil is made too.
+  if (params.capVsNil && oppBids.includes(0) && partnerBid > 0 && partnerBid + bid > 12) {
+    bid = 12 - partnerBid;
+    reasons.push('team contract capped at 12 against an opponent nil');
+  }
 
   // Last to bid: trim the bid when the table is overbid, stretch it when tricks are spare.
   if (known.length === 3) {
