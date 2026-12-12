@@ -254,6 +254,34 @@ test('AI bids nil on a safe hand and a number on a strong hand', () => {
   assert.ok(chooseBid(s, 0) >= 7);
 });
 
+// North's hand from deal E-1cb0b82c97d6a1588f037b79d9: about 3.5 tricks on its own.
+const NORTH_3_5 = ['S6', 'S10', 'S12', 'H2', 'H5', 'H12', 'H13', 'H14', 'C6', 'C8', 'D5', 'D9', 'D13'];
+
+test('AI bids low behind a partner who bid 9: their tricks come out of the same 13', () => {
+  const s = newGame({ nilValue: 50 }, 'x', { deal: 'E-1cb0b82c97d6a1588f037b79d9' });
+  applyBid(s, 0, 9);
+  applyBid(s, 1, 0);
+  const info = {};
+  assert.ok(chooseBid(s, 2, undefined, info) <= 2);
+  assert.ok(info.adjusted < info.estimate);
+});
+
+test('AI does not raise its bid because partner bid low', () => {
+  const s = newGame({}, mulberry32(9));
+  s.hands[2] = NORTH_3_5.slice();
+  s.bids = [null, null, null, null];
+  assert.equal(chooseBid(s, 2), 3);
+  s.bids = [2, 3, null, null];
+  assert.equal(chooseBid(s, 2), 3);
+});
+
+test('AI keeps the team contract at 12 or less against an opponent nil', () => {
+  const s = newGame({}, mulberry32(9));
+  s.hands[2] = ['S14', 'S13', 'S12', 'S11', 'S10', 'S9', 'H14', 'H13', 'C14', 'C13', 'D14', 'D2', 'H2'];
+  s.bids = [6, 0, null, null];
+  assert.ok(6 + chooseBid(s, 2) <= 12);
+});
+
 test('AI nil bidder ducks under the current winner', () => {
   const s = stateWith([['H3', 'H9', 'H12', 'D4'], [], [], []], { trick: [{ seat: 3, card: 'H10' }] });
   s.bids = [0, 3, 3, 3];

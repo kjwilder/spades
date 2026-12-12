@@ -7,7 +7,7 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 ## Features
 
 - Standard partnership Spades: bidding, nil (worth 50 or 100), blind nil (optional, off by default), breaking spades, bags and the 10-bag penalty
-- Computer players that bid from hand strength and table position, count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times and play the hand out to check which card does best, without ever looking at the real hands
+- Computer players that bid from hand strength and table position (bidding lower behind a partner's big bid, since the partners' tricks come out of the same 13), count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times and play the hand out to check which card does best, without ever looking at the real hands
 - Hints for bids and plays, last-trick review, and a per-hand score sheet
 - Deal records: every bid and card of each hand, with the computer players' reasoning (bid estimates, which rule chose each card, and the look-ahead search's score for every candidate), plus what the computer would have bid or played in your place. Open **Record** to read a hand as text, copy it, or download one hand or the whole game as JSON
 - Game to 200, 300 or 500 points; adjustable computer speed
