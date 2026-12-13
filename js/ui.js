@@ -8,15 +8,11 @@ import {
 } from './engine.js';
 import { chooseBid, chooseBlindNil, choosePlaySearch, DEFAULT_PARAMS } from './ai.js';
 import { noteBid, notePlay, archiveHand, allRecords, gameExport, recordToText } from './record.js';
+import { speedPercent, speedDelays, speedLabel } from './speed.js';
 
 const GAME_KEY = 'spades.game.v1';
 const PREFS_KEY = 'spades.prefs.v1';
-const SPEEDS = {
-  slow: { ai: 1000, trick: 1700 },
-  normal: { ai: 600, trick: 1100 },
-  fast: { ai: 250, trick: 600 },
-};
-const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 'normal', autoPlay: false };
+const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 0, autoPlay: false };
 const SEAT_LABELS = ['You', 'West', 'North', 'East'];
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +21,7 @@ let prefs = load(PREFS_KEY) || {};
 // Prefs saved before the nil value setting existed hold blind nil's old default (on), not a choice.
 if (!('nilValue' in prefs)) delete prefs.blindNil;
 prefs = { ...DEFAULT_PREFS, ...prefs };
+prefs.speed = speedPercent(prefs.speed); // older saves hold 'slow', 'normal' or 'fast'
 let state = load(GAME_KEY);
 if (!state || state.version !== 1) state = null;
 state = gameFromUrl(state) || state || freshGame();
@@ -115,7 +112,7 @@ function advance() {
   hint = null;
   save();
   render();
-  const speed = SPEEDS[prefs.speed] || SPEEDS.normal;
+  const speed = speedDelays(prefs.speed);
   const ui = handUi();
 
   switch (state.phase) {
@@ -657,9 +654,14 @@ function showSettings() {
   f.target.value = String(prefs.target);
   f.blindNil.checked = prefs.blindNil;
   f.nilValue.value = String(prefs.nilValue);
-  f.speed.value = prefs.speed;
+  f.speed.value = String(prefs.speed);
+  showSpeed();
   f.autoPlay.checked = prefs.autoPlay;
   openDialog('dlg-settings');
+}
+
+function showSpeed() {
+  $('speed-value').textContent = speedLabel(speedPercent($('settings-form').speed.value));
 }
 
 function gameInProgress() {
@@ -756,6 +758,7 @@ $('dlg-over').addEventListener('close', () => {
   else if (v === 'record') showRecord(state.handNo);
 });
 
+$('settings-form').speed.addEventListener('input', showSpeed);
 $('settings-form').addEventListener('submit', (e) => {
   const action = e.submitter?.value;
   if (action !== 'save' && action !== 'save-new') return;
@@ -764,7 +767,7 @@ $('settings-form').addEventListener('submit', (e) => {
     target: Number(f.target.value),
     blindNil: f.blindNil.checked,
     nilValue: Number(f.nilValue.value),
-    speed: f.speed.value,
+    speed: speedPercent(f.speed.value),
     autoPlay: f.autoPlay.checked,
   };
   save();

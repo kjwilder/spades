@@ -186,11 +186,10 @@
       <fieldset>
         <legend>Play</legend>
         <label>Computer speed
-          <select name="speed">
-            <option value="slow">Slow</option>
-            <option value="normal">Normal</option>
-            <option value="fast">Fast</option>
-          </select>
+          <span class="speed">
+            <input type="range" name="speed" min="0" max="100" step="10" aria-describedby="speed-value">
+            <output id="speed-value">Normal</output>
+          </span>
         </label>
         <label class="check"><input type="checkbox" name="autoPlay"> Play automatically when only one card is legal</label>
       </fieldset>
