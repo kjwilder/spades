@@ -7,7 +7,7 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 ## Features
 
 - Standard partnership Spades: bidding, nil (worth 50 or 100), blind nil (optional, off by default), breaking spades, bags and the 10-bag penalty
-- Computer players that bid from hand strength and table position (bidding lower behind a partner's big bid, since the partners' tricks come out of the same 13), count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times and play the hand out to check which card does best, without ever looking at the real hands
+- Computer players that bid from hand strength and table position (bidding lower behind a partner's big bid, since the partners' tricks come out of the same 13), count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times and play the hand out to check which card does best, without ever looking at the real hands. Bids work the same way: the computer deals the other hands to fit the bids already made, plays each one out with its usual bid, the bids around it and nil, and changes its bid only when another one clearly scores better
 - Hints for bids and plays, last-trick review, and a per-hand score sheet
 - Deal records: every bid and card of each hand, with the computer players' reasoning (bid estimates, which rule chose each card, and the look-ahead search's score for every candidate), plus what the computer would have bid or played in your place. Open **Record** to read a hand as text, copy it, or download one hand or the whole game as JSON
 - Game to 200, 300 or 500 points; adjustable computer speed
@@ -57,6 +57,8 @@ npm run sim -- 500   # play 500 computer-only games and print bidding/nil statis
 node tests/sim.js 300 random   # AI team vs a team playing random legal cards
 node tests/sim.js 50 search --swap   # look-ahead player (used in the game) vs the rule-based player alone; slow
 node tests/sim.js 20 search-both     # all four seats use the look-ahead player, as in the game
+node tests/sim.js 300 bid --swap     # simulated bidding (used in the game) vs rule-based bidding, both playing by the rules
+node tests/sim.js 40 bid-search --swap   # the same, with every seat playing by look-ahead search; slow
 ```
 
 The search modes also report how the look-ahead player decides: how many of its plays it actually searched, how many deals it tried each time, how often (and by how many estimated points) it overrode the rule-based card, and how long each play took.

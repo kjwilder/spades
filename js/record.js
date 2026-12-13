@@ -115,6 +115,10 @@ function bidReason(ai) {
   if (ai.adjusted !== undefined && ai.adjusted !== ai.estimate) parts.push(`adjusted ${ai.adjusted}`);
   if (ai.nilDanger !== undefined) parts.push(`nil danger ${ai.nilDanger}${ai.nilLimit !== undefined ? ` (limit ${ai.nilLimit})` : ''}`);
   if (ai.reason) parts.push(ai.reason);
+  if (ai.bidSearch) {
+    const list = ai.bidSearch.candidates.map((c) => `${c.bid === 0 ? 'nil' : c.bid} ${c.avg > 0 ? '+' : ''}${c.avg}`).join(', ');
+    parts.push(`simulated ${ai.bidSearch.samples} deals: ${list}`);
+  }
   if (ai.suggested !== undefined) parts.push(`computer would bid ${ai.suggested === 0 ? 'nil' : ai.suggested}`);
   return parts.join('; ');
 }
