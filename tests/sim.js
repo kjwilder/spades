@@ -17,7 +17,9 @@ import { performance } from 'node:perf_hooks';
 import {
   newGame, applyBid, applyPlay, collectTrick, nextHand, legalPlays, teamOf,
 } from '../js/engine.js';
-import { chooseBid, chooseBlindNil, choosePlay, choosePlaySearch, estimateTricks } from '../js/ai.js';
+import {
+  chooseBid, chooseBidSearch, chooseBlindNil, choosePlay, choosePlaySearch, estimateTricks,
+} from '../js/ai.js';
 
 export function mulberry32(seed) {
   return function () {
@@ -58,8 +60,8 @@ function recordSearch(s, info, ms, leading) {
 
 // searchTeam: a team number, "both", or null. Returns the final state and per-team statistics.
 export function playGame(seed, {
-  randomTeam = null, searchTeam = null, maxHands = 200, params = [undefined, undefined], options = {},
-  searchOptions = {},
+  randomTeam = null, searchTeam = null, bidSearchTeam = null, maxHands = 200, params = [undefined, undefined], options = {},
+  searchOptions = {}, bidSearchOptions = {},
 } = {}) {
   const rng = mulberry32(seed);
   const state = newGame(options, rng);
@@ -73,7 +75,9 @@ export function playGame(seed, {
       const seat = state.turn;
       if (randomTeam === teamOf(seat)) applyBid(state, seat, Math.max(1, Math.round(ests[seat])));
       else if (params[teamOf(seat)]?.blindNil !== false && chooseBlindNil(state, seat)) applyBid(state, seat, 0, true);
-      else applyBid(state, seat, chooseBid(state, seat, params[teamOf(seat)]));
+      else if (bidSearchTeam === 'both' || bidSearchTeam === teamOf(seat)) {
+        applyBid(state, seat, chooseBidSearch(state, seat, bidSearchOptions, params[teamOf(seat)]));
+      } else applyBid(state, seat, chooseBid(state, seat, params[teamOf(seat)]));
     }
     while (state.phase === 'playing' || state.phase === 'trickEnd') {
       if (state.phase === 'trickEnd') { collectTrick(state); continue; }
@@ -121,6 +125,8 @@ const MODES = {
   random: { randomTeam: 1, roles: ['rules', 'random'] },
   search: { searchTeam: 0, roles: ['search', 'rules'] },
   'search-both': { searchTeam: 'both', roles: ['search', 'search'] },
+  bid: { bidSearchTeam: 0, roles: ['bid-search', 'rules'] },
+  'bid-search': { bidSearchTeam: 0, searchTeam: 'both', roles: ['bid-search', 'search'] },
 };
 
 // Plays one game of a run. With `swapped`, the two teams trade players (same deals).
@@ -128,7 +134,9 @@ function runTask({ mode, seed, swapped }) {
   const m = MODES[mode];
   const flip = (t) => (typeof t === 'number' && swapped ? 1 - t : t ?? null);
   const roles = swapped ? [m.roles[1], m.roles[0]] : m.roles;
-  const { state, stats } = playGame(seed, { randomTeam: flip(m.randomTeam), searchTeam: flip(m.searchTeam) });
+  const { state, stats } = playGame(seed, {
+    randomTeam: flip(m.randomTeam), searchTeam: flip(m.searchTeam), bidSearchTeam: flip(m.bidSearchTeam),
+  });
   return { seed, swapped, roles, winner: state.winner, scores: state.scores, stats };
 }
 
@@ -148,7 +156,7 @@ export function parseArgs(argv) {
   if (pos[1] !== undefined) opts.mode = pos[1];
   if (!MODES[opts.mode]) throw new Error(`unknown mode ${opts.mode} (use ${Object.keys(MODES).join(', ')})`);
   if (!(opts.games > 0) || !Number.isInteger(opts.seed)) throw new Error('games must be positive and the seed an integer');
-  if (opts.jobs === null) opts.jobs = opts.mode.startsWith('search') ? availableParallelism() : 1;
+  if (opts.jobs === null) opts.jobs = opts.mode !== 'ai' && opts.mode !== 'random' ? availableParallelism() : 1;
   return opts;
 }
 

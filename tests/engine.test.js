@@ -5,7 +5,9 @@ import {
   scoreTeam, finishHand, gameWinner, canBlindNil, sortHand, nextHand, handSuitOrder, dealtHand,
   DEFAULT_OPTIONS,
 } from '../js/engine.js';
-import { chooseBid, choosePlay, choosePlaySearch, estimateTricks, nilDanger } from '../js/ai.js';
+import {
+  chooseBid, chooseBidSearch, choosePlay, choosePlaySearch, estimateTricks, nilDanger,
+} from '../js/ai.js';
 import { playGame, mulberry32 } from './sim.js';
 
 const bids = (a) => a;
@@ -320,4 +322,23 @@ test('look-ahead AI plays legal cards, is repeatable, and falls back on hand-bui
     trick: [{ seat: 1, card: 'H6' }, { seat: 2, card: 'H4' }, { seat: 3, card: 'H10' }],
   });
   assert.equal(choosePlaySearch(built, 0), 'H11');
+});
+
+test('simulated bidding returns a legal bid, is repeatable, and explains itself', () => {
+  const s = newGame({}, mulberry32(21));
+  const seat = s.turn;
+  const info = {};
+  const bid = chooseBidSearch(s, seat, { samples: 8, maxSamples: 8 }, undefined, info);
+  assert.ok(Number.isInteger(bid) && bid >= 0 && bid <= 13);
+  assert.equal(chooseBidSearch(s, seat, { samples: 8, maxSamples: 8 }), bid);
+  assert.equal(info.bidSearch.chosen, bid);
+  assert.ok(info.bidSearch.candidates.some((c) => c.bid === info.bidSearch.ruleBid));
+});
+
+test('simulated bidding keeps a nil on a hand that cannot take a trick', () => {
+  const s = newGame({}, mulberry32(9));
+  s.dealer = 3;
+  startHand(s, mulberry32(10));
+  s.hands[0] = ['S2', 'S4', 'H3', 'H5', 'H7', 'C2', 'C6', 'C8', 'D2', 'D4', 'D7', 'D9', 'H9'];
+  assert.equal(chooseBidSearch(s, 0, { samples: 16, maxSamples: 16 }), 0);
 });

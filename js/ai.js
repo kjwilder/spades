@@ -7,7 +7,7 @@
 
 import {
   SUITS, makeDeck, suitOf, rankOf, teamOf, partnerOf, nextSeat,
-  legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyPlay, collectTrick, seededRng,
+  legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyBid, applyPlay, collectTrick, seededRng,
   scoreTeam, gameWinner, nilValueOf,
 } from './engine.js';
 
@@ -628,11 +628,17 @@ function rollout(state, seat, hands, card, params, opts) {
     phase: 'playing',
   };
   applyPlay(sim, seat, card);
+  return playOut(sim, teamOf(seat), params, opts);
+}
+
+// Finishes the hand in `sim` with the rule-based player in every seat; returns the result for
+// `team`: its points minus the other team's, with a cost for bags and a bonus for winning the game.
+function playOut(sim, team, params, opts) {
   while (sim.phase === 'playing' || sim.phase === 'trickEnd') {
     if (sim.phase === 'trickEnd') collectTrick(sim);
     else applyPlay(sim, sim.turn, choosePlay(sim, sim.turn, params));
   }
-  return handValue(state, sim.tricks, teamOf(seat), opts);
+  return handValue(sim, sim.tricks, team, opts);
 }
 
 // Result of the hand for `team` if it ends with these trick counts: its score minus the
@@ -837,6 +843,148 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
       chosen: best,
       overrodeRule: best !== base,
     };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Bidding by simulation
+// ---------------------------------------------------------------------------
+
+export const BID_SEARCH_DEFAULTS = {
+  samples: 48, // random deals tried per bid, and per extra batch when the result is unclear
+  maxSamples: 192, // most deals tried while a bid leads the rule-based bid but not clearly yet
+  spread: 2, // bids tried on each side of the rule-based bid
+  margin: 3, // points a bid must beat the rule-based bid by, on average, to replace it
+  z: 2, // ...and by this many standard errors of that average gain
+  fit: 0.8, // how closely a dealt hand must match the bid its owner already made (smaller is stricter)
+  bagCost: 6,
+  gameBonus: 250,
+};
+
+// The order seats bid in this hand, starting left of the dealer.
+const biddingOrder = (state) => [1, 2, 3, 4].map((i) => (state.dealer + i) % 4);
+
+// Deals the other three hands at random, keeping deals in proportion to how likely each seat that
+// has already bid would have made its bid with the hand it got (judged by the rule-based bidder).
+function sampleBiddingDeal(state, seat, rng, params, fit) {
+  const mine = new Set(state.hands[seat]);
+  const unknown = makeDeck().filter((c) => !mine.has(c));
+  const order = biddingOrder(state);
+  const bidders = order.filter((s) => s !== seat && state.bids[s] !== null);
+  let best = null, bestLike = -1;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    for (let i = unknown.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [unknown[i], unknown[j]] = [unknown[j], unknown[i]];
+    }
+    const hands = [[], [], [], []];
+    let n = 0;
+    for (const s of [0, 1, 2, 3]) {
+      if (s === seat) hands[s] = state.hands[seat].slice();
+      else { hands[s] = unknown.slice(n, n + 13); n += 13; }
+    }
+    let like = 1;
+    for (const s of bidders) {
+      if (state.blind[s]) continue; // a blind nil says nothing about the cards
+      const before = { ...state, hands, bids: state.bids.map((b, t) => (order.indexOf(t) < order.indexOf(s) ? b : null)) };
+      const guess = chooseBid(before, s, params);
+      const actual = state.bids[s];
+      like *= actual === 0 || guess === 0
+        ? (actual === guess ? 1 : 0.05)
+        : Math.exp(-((guess - actual) ** 2) / (2 * fit * fit));
+    }
+    if (rng() < like) return hands;
+    if (like > bestLike) { best = hands; bestLike = like; }
+  }
+  return best;
+}
+
+// Bids `bid` for `seat`, lets the seats after it bid by the rules, and plays the hand out.
+function bidRollout(state, seat, hands, bid, params, opts) {
+  const sim = {
+    options: state.options,
+    scores: state.scores.slice(),
+    bags: state.bags.slice(),
+    dealer: state.dealer,
+    handNo: state.handNo,
+    history: [],
+    winner: null,
+    hands: hands.map((h) => h.slice()),
+    bids: state.bids.slice(),
+    blind: state.blind.slice(),
+    tricks: [0, 0, 0, 0],
+    turn: state.turn,
+    leader: state.leader,
+    trick: [],
+    trickWinner: null,
+    spadesBroken: false,
+    played: [],
+    completedTricks: [],
+    lastResult: null,
+    phase: 'bidding',
+  };
+  applyBid(sim, seat, bid);
+  while (sim.phase === 'bidding') applyBid(sim, sim.turn, chooseBid(sim, sim.turn, params));
+  return playOut(sim, teamOf(seat), params, opts);
+}
+
+// Picks a bid by playing out random deals for the rule-based bid and the bids around it (and nil),
+// and keeping the rule-based bid unless another one scores clearly better on the same deals.
+// Pass an object as `info` to receive the reasoning, including each bid's average result.
+export function chooseBidSearch(state, seat, options = {}, params = DEFAULT_PARAMS, info = null) {
+  const opts = { ...BID_SEARCH_DEFAULTS, ...options };
+  const base = chooseBid(state, seat, params, info);
+  const est = estimateTricks(state.hands[seat]);
+  const top = Math.max(base, Math.round(est));
+  const bids = new Set([base]);
+  for (let b = Math.max(1, Math.min(base, top) - opts.spread); b <= Math.min(13, top + opts.spread); b++) bids.add(b);
+  if (state.bids[partnerOf(seat)] !== 0 && est <= params.nilMaxEstimate + 1 && nilDanger(state.hands[seat]) < Infinity) bids.add(0);
+  const candidates = [...bids].sort((a, b) => a - b);
+  if (candidates.length === 1) return base;
+
+  const rng = opts.rng || seededRng(`bid/${seat}/${state.handNo}/${state.hands[seat].join('')}/${state.bids.join(',')}`);
+  const b = candidates.indexOf(base);
+  const totals = candidates.map(() => 0);
+  const squares = candidates.map(() => 0);
+  let done = 0;
+  const gain = (j) => {
+    const mean = (totals[j] - totals[b]) / done;
+    const variance = done > 1 ? Math.max(0, (squares[j] - done * mean * mean) / (done - 1)) : Infinity;
+    return { mean, se: Math.sqrt(variance / done) };
+  };
+  const proven = (j) => {
+    const { mean, se } = gain(j);
+    return j !== b && mean > opts.margin && (opts.z <= 0 || mean > opts.z * se);
+  };
+  const unsettled = () => {
+    const bar = Math.max(opts.margin, ...candidates.map((c, j) => (proven(j) ? gain(j).mean : -Infinity)));
+    return candidates.some((c, j) => j !== b && !proven(j) && gain(j).mean > bar);
+  };
+  let target = opts.samples;
+  while (done < target) {
+    const hands = sampleBiddingDeal(state, seat, rng, params, opts.fit);
+    const results = candidates.map((c) => bidRollout(state, seat, hands, c, params, opts));
+    results.forEach((v, j) => { totals[j] += v; squares[j] += (v - results[b]) ** 2; });
+    done++;
+    if (done === target && target < opts.maxSamples && unsettled()) {
+      target = Math.min(opts.maxSamples, target + opts.samples);
+    }
+  }
+  let best = base, bestGain = -Infinity;
+  candidates.forEach((c, j) => {
+    if (proven(j) && gain(j).mean > bestGain) { best = c; bestGain = gain(j).mean; }
+  });
+  if (info) {
+    const label = (x) => (x === 0 ? 'nil' : String(x));
+    info.bidSearch = {
+      samples: done,
+      ruleBid: base,
+      // avg: average result over the same deals (points for us minus them, with bag cost and game bonus)
+      candidates: candidates.map((c, j) => ({ bid: c, avg: round2(totals[j] / done) })),
+      chosen: best,
+    };
+    if (best !== base) info.reason = `${info.reason}; simulation over ${done} deals: ${label(best)} beats ${label(base)} by ${round2(bestGain)}`;
   }
   return best;
 }
