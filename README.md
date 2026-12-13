@@ -55,8 +55,13 @@ npm start            # python3 -m http.server 8000, then open http://localhost:8
 npm test             # rules, scoring and AI unit tests (Node 18+)
 npm run sim -- 500   # play 500 computer-only games and print bidding/nil statistics
 node tests/sim.js 300 random   # AI team vs a team playing random legal cards
-node tests/sim.js 50 search    # look-ahead player (used in the game) vs the rule-based player alone; slow
+node tests/sim.js 50 search --swap   # look-ahead player (used in the game) vs the rule-based player alone; slow
+node tests/sim.js 20 search-both     # all four seats use the look-ahead player, as in the game
 ```
+
+The search modes also report how the look-ahead player decides: how many of its plays it actually searched, how many deals it tried each time, how often (and by how many estimated points) it overrode the rule-based card, and how long each play took.
+`--swap` plays every seed twice with the teams' players swapped, so both get the same deals and the margin between them is much less noisy; results are then totaled by player (`search`, `rules`) instead of by team.
+`--seed=N` changes the first seed (default 1000), `--jobs=N` sets how many games run at once in worker threads (the search modes use every core by default), and `--json` prints the totals as JSON.
 
 ## Reviewing a deal
 

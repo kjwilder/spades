@@ -671,6 +671,7 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
           ? { card: c, avg: round2(totals[j] / done) }
           : { card: c, avg: round2(totals[j] / done), se: round2(se) };
       }).sort((x, y) => y.avg - x.avg),
+      base, // the rule-based choice, or the card the search tried in its place
       chosen: best,
       overrodeRule: best !== base,
     };
