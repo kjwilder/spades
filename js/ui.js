@@ -6,7 +6,7 @@ import {
   suitOf, rankLabel, cardName, SUIT_SYMBOL, TEAM_NAMES, teamProgress, sortHand, handSuitOrder,
   dealtHand, nilValueOf, normalizeSeed, decodeDeal, encodeDeal,
 } from './engine.js';
-import { chooseBid, chooseBlindNil, choosePlaySearch, DEFAULT_PARAMS } from './ai.js';
+import { chooseBidSearch, chooseBlindNil, choosePlaySearch, DEFAULT_PARAMS } from './ai.js';
 import { noteBid, notePlay, archiveHand, allRecords, gameExport, recordToText } from './record.js';
 
 const GAME_KEY = 'spades.game.v1';
@@ -135,7 +135,7 @@ function advance() {
         // North won't also go blind nil once you've committed to it.
         const blind = !(seat === 2 && ui.blindIntent) && chooseBlindNil(state, seat);
         const info = blind ? { reason: 'blind nil: team far behind and opponents near the target' } : {};
-        applyBid(state, seat, blind ? 0 : chooseBid(state, seat, DEFAULT_PARAMS, info), blind);
+        applyBid(state, seat, blind ? 0 : chooseBidSearch(state, seat, {}, DEFAULT_PARAMS, info), blind);
         noteBid(state, seat, 'ai', info);
         advance();
       }, speed.ai);
@@ -198,7 +198,7 @@ function playHuman(card) {
 function bidHuman(bid) {
   if (state.phase !== 'bidding' || state.turn !== 0) return;
   const info = {};
-  const suggested = chooseBid(state, 0, DEFAULT_PARAMS, info);
+  const suggested = chooseBidSearch(state, 0, {}, DEFAULT_PARAMS, info);
   applyBid(state, 0, bid);
   noteBid(state, 0, 'human', { suggested, ...info });
   advance();
@@ -721,12 +721,12 @@ $('record-download-game').addEventListener('click', () => {
 });
 
 $('btn-hint').addEventListener('click', () => {
-  if (state.phase === 'bidding' && state.turn === 0) hint = chooseBid(state, 0);
+  if (state.phase === 'bidding' && state.turn === 0) hint = chooseBidSearch(state, 0);
   else if (state.phase === 'playing' && state.turn === 0) hint = choosePlaySearch(state, 0);
   render();
 });
 $('bid-hint').addEventListener('click', () => {
-  hint = chooseBid(state, 0);
+  hint = chooseBidSearch(state, 0);
   render();
 });
 

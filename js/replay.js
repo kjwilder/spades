@@ -9,7 +9,7 @@
 import {
   DEFAULT_OPTIONS, applyBid, applyPlay, collectTrick, nextSeat, sortHand, dealtHand, makeDeck,
 } from './engine.js';
-import { chooseBid, chooseBlindNil, choosePlay, choosePlaySearch } from './ai.js';
+import { chooseBidSearch, chooseBlindNil, choosePlay, choosePlaySearch } from './ai.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -207,7 +207,7 @@ export function aiChoice(before) {
   const seat = s.turn;
   if (s.phase === 'bidding') {
     const blind = chooseBlindNil(s, seat);
-    return { kind: 'bid', seat, bid: blind ? 0 : chooseBid(s, seat), blind };
+    return { kind: 'bid', seat, bid: blind ? 0 : chooseBidSearch(s, seat), blind };
   }
   if (s.phase === 'playing') {
     const ruleCard = choosePlay(clone(before), seat);
