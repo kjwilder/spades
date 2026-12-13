@@ -10,7 +10,7 @@ Play Spades in your browser: you and a computer partner (North) against two comp
 - Computer players that bid from hand strength and table position (bidding lower behind a partner's big bid, since the partners' tricks come out of the same 13), count cards, cover a partner's nil, attack an opponent's nil, try to set the other team, and avoid bags once their contract is safe. Before each play they deal the unseen cards at random a few dozen times (favoring deals that fit everyone's bids) and play the hand out to check which card does best, solving the last five tricks exactly; they never look at the real hands. Bids work the same way: the computer deals the other hands to fit the bids already made, plays each one out with its usual bid, the bids around it and nil, and changes its bid only when another one clearly scores better
 - Hints for bids and plays, last-trick review, and a per-hand score sheet
 - Deal records: every bid and card of each hand, with the computer players' reasoning (bid estimates, which rule chose each card, and the look-ahead search's score for every candidate), plus what the computer would have bid or played in your place. Open **Record** to read a hand as text, copy it, or download one hand or the whole game as JSON
-- Game to 200, 300 or 500 points; adjustable computer speed
+- Game to 200, 300 or 500 points; computer speed adjustable from normal up to fast in 10% steps
 - Your hand keeps the same suit order all hand, with spades on the left
 - The game is saved in the browser, so a reload picks up where you left off
 - Every game has a seed that fixes all of its deals, and every hand has a deal ID that spells out the deal; both are on the score sheet
