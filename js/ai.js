@@ -23,8 +23,9 @@ const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : String(x
 
 // Tunable strategy parameters (tests/sim.js can compare variants).
 export const DEFAULT_PARAMS = {
-  bidRound: 0.2, // added to the trick estimate before rounding down
+  bidRound: -0.1, // added to the trick estimate before rounding down
   nilLimit: 1.2, // highest nilDanger() accepted for a nil bid
+  nilMaxEstimate: 2.3, // highest trick estimate accepted for a nil bid
   partnerDiscount: 1, // 0..1: how far to scale the estimate down behind a partner's above-average bid
   capVsNil: true, // keep the team contract at 12 or less against an opponent's nil
   attackNil: true, // play to set an opponent's nil
@@ -39,7 +40,10 @@ export const DEFAULT_PARAMS = {
 
 const AVERAGE_TRICKS = 13 / 4;
 
-// Estimated tricks for a hand, as a fractional number.
+// Estimated tricks for a hand, as a fractional number. The weights are calibrated against
+// simulated games (tests/sim.js) so the estimate matches the average tricks a hand takes;
+// chooseBid's bidRound then sets how much safety margin the bid keeps below it.
+// Jacks, tens and a third spade win more late tricks than face-card counting suggests.
 export function estimateTricks(hand) {
   const suits = bySuit(hand);
   const spades = suits.S.map(rankOf);
@@ -60,6 +64,9 @@ export function estimateTricks(hand) {
     honors++;
   }
   if (hasS(11) && hasS(12) && hasS(13) && hasS(14)) spadeTricks += 1;
+  else if (hasS(11)) spadeTricks += 0.3; // a jack of spades often wins once the honors are gone
+  if (hasS(10)) spadeTricks += 0.2;
+  if (n === 3) spadeTricks += 0.4; // three trumps outlast most opponents' spades
   spadeTricks += Math.max(0, n - 3) * 0.9;
   total += Math.min(spadeTricks, n);
 
@@ -69,7 +76,7 @@ export function estimateTricks(hand) {
     const ranks = suits[s].map(rankOf);
     const len = ranks.length;
     const has = (r) => ranks.includes(r);
-    if (has(14)) total += len <= 5 ? 1 : len === 6 ? 0.85 : 0.7;
+    if (has(14)) total += len <= 5 ? 0.9 : len === 6 ? 0.75 : 0.6;
     if (has(13)) {
       if (has(14)) total += len <= 4 ? 1 : len === 5 ? 0.8 : 0.4;
       else total += len === 1 ? 0.1 : len <= 4 ? 0.7 : len === 5 ? 0.5 : 0.2;
@@ -78,8 +85,11 @@ export function estimateTricks(hand) {
       if (has(14) && has(13)) total += len <= 4 ? 0.8 : 0.3;
       else if ((has(14) || has(13)) && len >= 3 && len <= 4) total += 0.4;
       else if (len >= 3 && len <= 4) total += 0.2;
+      total += 0.1;
     }
-    ruffValue += len === 0 ? 1 : len === 1 ? 0.8 : len === 2 ? 0.3 : 0;
+    if (has(11)) total += 0.15; // late tricks once the suit's honors have fallen
+    if (has(10)) total += 0.07;
+    ruffValue += len === 0 ? 1 : len === 1 ? 0.6 : len === 2 ? 0.3 : 0;
   }
 
   // Short side suits let low spades (within the first three) trump.
@@ -140,8 +150,8 @@ export function chooseBid(state, seat, params = DEFAULT_PARAMS, info = null) {
     if (lead <= -150) limit += 0.25;
     else if (lead >= 150) limit -= 0.2;
     note({ nilLimit: round2(limit) });
-    if (est <= 2 && nilDanger(hand) <= limit) {
-      note({ reason: 'nil: estimate at most 2 and nil danger within limit' });
+    if (est <= params.nilMaxEstimate && nilDanger(hand) <= limit) {
+      note({ reason: `nil: estimate at most ${params.nilMaxEstimate} and nil danger within limit` });
       return 0;
     }
   }
@@ -823,6 +833,7 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
           ? { card: c, avg: round2(totals[j] / done) }
           : { card: c, avg: round2(totals[j] / done), se: round2(se) };
       }).sort((x, y) => y.avg - x.avg),
+      base, // the rule-based choice, or the card the search tried in its place
       chosen: best,
       overrodeRule: best !== base,
     };
