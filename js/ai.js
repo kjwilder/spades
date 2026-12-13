@@ -8,6 +8,7 @@
 import {
   SUITS, makeDeck, suitOf, rankOf, teamOf, partnerOf, nextSeat,
   legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyPlay, collectTrick, seededRng,
+  scoreTeam, gameWinner, nilValueOf,
 } from './engine.js';
 
 const bySuit = (hand) => {
@@ -519,12 +520,19 @@ function playToDuck(ctx, legal) {
 //
 // choosePlay() above is a fast rule-based player. choosePlaySearch() uses it as a starting
 // point and then checks it: it deals the unseen cards at random to the other three players
-// (respecting hand sizes and the suits each has shown out of), plays every candidate card to
+// (respecting hand sizes and the suits each has shown out of, and favoring deals that fit
+// the bids), plays every candidate card to
 // the end of the hand with all four seats following the rules above, and compares each card's
 // result with the rule-based card's on the same deals. A card replaces the rule-based choice
 // only if it is clearly better: one deal can swing the result by 100 points or more, so a lead
 // of a few points over a couple of dozen deals is often just luck. It still never looks at the
 // real hidden hands.
+//
+// Near the end of a hand the rule-based follow-up is the weak link: a card is only worth what
+// the rules make of the position after it, and the rules don't plan several tricks ahead
+// (e.g. drawing the last trumps before cashing a side card). So once few tricks are left, each
+// sampled deal is instead solved exactly: every seat plays perfectly with all cards in view
+// (minimax with alpha-beta pruning), and the candidate gets that deal's best achievable result.
 
 export const SEARCH_DEFAULTS = {
   samples: 24, // random deals tried per decision, and per extra batch when the result is unclear
@@ -533,6 +541,8 @@ export const SEARCH_DEFAULTS = {
   z: 2, // ...and by this many standard errors of that average gain (0 turns the check off)
   bagCost: 6, // future cost of each bag, on top of the point it scores now
   gameBonus: 250, // value of ending the game as the winner
+  bidSpread: 1, // how far (in tricks) a bid is taken to stray from the bidder's hand; 0 ignores bids
+  exactTricks: 5, // solve each sampled deal exactly once this many tricks or fewer are left (0: never)
 };
 
 // Deals the unseen cards to the other seats. Returns null if no consistent deal was found.
@@ -560,6 +570,37 @@ function sampleDeal(state, seat, k, rng) {
     if (ok) return hands;
   }
   return null;
+}
+
+// How well a sampled deal fits the bids, from 0 to 1. Each other player's bid is treated as
+// their hand's trick estimate plus normally distributed noise of `spread` tricks, so a deal
+// that gives a 4 bidder nothing or a 1 bidder three aces is unlikely. Blind nils say nothing.
+function bidFit(state, seat, hands, spread, params) {
+  if (!spread) return 1;
+  let logW = 0;
+  for (let s = 0; s < 4; s++) {
+    if (s === seat || state.bids[s] === null || state.blind[s]) continue;
+    const dealt = hands[s].concat(state.played.filter((p) => p.seat === s).map((p) => p.card));
+    // floor(estimate + bidRound) is the estimate minus (0.5 - bidRound) on average.
+    const d = state.bids[s] - (estimateTricks(dealt) + params.bidRound - 0.5);
+    logW -= (d * d) / (2 * spread * spread);
+  }
+  return Math.exp(logW);
+}
+
+// Draws a deal that fits the bids: deals that respect the known voids are kept with
+// probability bidFit(), so the deals tried follow how likely each is given the bidding.
+// After `tries` rejections the best-fitting deal seen is used.
+function sampleFittingDeal(state, seat, k, rng, opts, params, tries = 200) {
+  let best = null, bestFit = -1;
+  for (let i = 0; i < tries; i++) {
+    const hands = sampleDeal(state, seat, k, rng);
+    if (!hands) return best;
+    const fit = bidFit(state, seat, hands, opts.bidSpread, params);
+    if (rng() < fit) return hands;
+    if (fit > bestFit) { best = hands; bestFit = fit; }
+  }
+  return best;
 }
 
 // Plays `card` and then the rest of the hand by the rules; returns the result for `team`.
@@ -591,15 +632,122 @@ function rollout(state, seat, hands, card, params, opts) {
     if (sim.phase === 'trickEnd') collectTrick(sim);
     else applyPlay(sim, sim.turn, choosePlay(sim, sim.turn, params));
   }
-  const team = teamOf(seat);
-  const value = (t) => {
-    const r = sim.lastResult.teams[t];
-    return r.points - (r.bagPenalty ? 0 : r.bagsAdded * opts.bagCost);
-  };
+  return handValue(state, sim.tricks, teamOf(seat), opts);
+}
+
+// Result of the hand for `team` if it ends with these trick counts: its score minus the
+// opponents', counting future bag costs and the game bonus.
+function handValue(state, tricks, team, opts) {
+  const nilValue = nilValueOf(state.options);
+  const teams = [0, 1].map((t) => scoreTeam(t, state.bids, state.blind, tricks, state.bags[t], nilValue));
+  const value = (t) => teams[t].points - (teams[t].bagPenalty ? 0 : teams[t].bagsAdded * opts.bagCost);
   let v = value(team) - value(1 - team);
-  if (sim.winner === team) v += opts.gameBonus;
-  else if (sim.winner === 1 - team) v -= opts.gameBonus;
+  const winner = gameWinner({ scores: state.scores.map((s, t) => s + teams[t].points), options: state.options });
+  if (winner === team) v += opts.gameBonus;
+  else if (winner === 1 - team) v -= opts.gameBonus;
   return v;
+}
+
+// Plays `card` and then solves the rest of the hand with every hand in view: each seat picks
+// the card that is best for its team. Returns the result for the team of `seat`, as rollout().
+function solveExact(state, seat, hands, card, opts) {
+  const team = teamOf(seat);
+  const h = hands.map((x, s) => (s === seat ? state.hands[seat].slice() : x.slice()));
+  const tricks = state.tricks.slice();
+  const trick = state.trick.slice();
+  let broken = state.spadesBroken;
+  const cache = new Map(); // leaf values by trick counts
+
+  const leaf = () => {
+    const key = tricks.join();
+    if (!cache.has(key)) cache.set(key, handValue(state, tricks, team, opts));
+    return cache.get(key);
+  };
+  // Legal cards for `s`, keeping one card of each run of touching cards in the same suit
+  // (cards that no other unplayed card separates win and lose the same tricks).
+  const moves = (s) => {
+    const hand = h[s];
+    let legal;
+    if (!trick.length) {
+      const nonSpades = hand.filter((c) => suitOf(c) !== 'S');
+      legal = broken || !nonSpades.length ? hand : nonSpades;
+    } else {
+      const led = suitOf(trick[0].card);
+      const follow = hand.filter((c) => suitOf(c) === led);
+      legal = follow.length ? follow : hand;
+    }
+    const out = [];
+    for (const c of legal) {
+      const suit = suitOf(c), r = rankOf(c);
+      // Skip c if the next higher unplayed card of its suit is also mine and legal.
+      let next = null;
+      for (let o = 0; o < 4; o++) {
+        for (const x of h[o]) {
+          if (suitOf(x) === suit && rankOf(x) > r && (next === null || rankOf(x) < rankOf(next))) next = x;
+        }
+      }
+      if (!(next && legal.includes(next))) out.push(c);
+    }
+    return out;
+  };
+  // Positions at the start of a trick, with the bound each result is known to be: the same
+  // position is often reached by playing the same cards in a different order.
+  const table = new Map();
+  const search = (turn, alpha, beta) => {
+    if (!h[turn].length && !trick.length) return leaf();
+    let key = null;
+    if (!trick.length) {
+      key = `${turn}${broken ? '!' : ''}|${tricks.join()}|${h.map((x) => x.join()).join('|')}`;
+      const hit = table.get(key);
+      if (hit) {
+        if (hit.kind === 0) return hit.v;
+        if (hit.kind > 0 && hit.v >= beta) return hit.v; // at least v
+        if (hit.kind < 0 && hit.v <= alpha) return hit.v; // at most v
+      }
+    }
+    const alpha0 = alpha, beta0 = beta;
+    const max = teamOf(turn) === team;
+    let best = max ? -Infinity : Infinity;
+    for (const c of moves(turn)) {
+      const hand = h[turn];
+      const i = hand.indexOf(c);
+      hand.splice(i, 1);
+      trick.push({ seat: turn, card: c });
+      const wasBroken = broken;
+      if (suitOf(c) === 'S') broken = true;
+      let v;
+      if (trick.length === 4) {
+        const done = trick.splice(0, 4);
+        const w = currentWinner(done).seat;
+        tricks[w]++;
+        v = search(w, alpha, beta);
+        tricks[w]--;
+        trick.push(...done);
+      } else {
+        v = search(nextSeat(turn), alpha, beta);
+      }
+      trick.pop();
+      broken = wasBroken;
+      hand.splice(i, 0, c);
+      if (max) { if (v > best) best = v; if (best > alpha) alpha = best; }
+      else { if (v < best) best = v; if (best < beta) beta = best; }
+      if (alpha >= beta) break;
+    }
+    if (key) table.set(key, { v: best, kind: best <= alpha0 ? -1 : best >= beta0 ? 1 : 0 });
+    return best;
+  };
+
+  // Play the candidate card, then solve.
+  h[seat].splice(h[seat].indexOf(card), 1);
+  trick.push({ seat, card });
+  if (suitOf(card) === 'S') broken = true;
+  if (trick.length === 4) {
+    const done = trick.splice(0, 4);
+    const w = currentWinner(done).seat;
+    tricks[w]++;
+    return search(w, -Infinity, Infinity);
+  }
+  return search(nextSeat(seat), -Infinity, Infinity);
 }
 
 // Pass `explain: {}` in options to receive the rule-based choice and each candidate's
@@ -653,11 +801,14 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
     const bar = Math.max(opts.margin, ...candidates.map((c, j) => (proven(j) ? gain(j).mean : -Infinity)));
     return candidates.some((c, j) => j !== b && !proven(j) && gain(j).mean > bar);
   };
+  const exact = 13 - state.completedTricks.length <= opts.exactTricks;
   let target = opts.samples;
   while (done < target) {
-    const hands = sampleDeal(state, seat, k, rng);
+    const hands = sampleFittingDeal(state, seat, k, rng, opts, params);
     if (!hands) break;
-    const results = candidates.map((c) => rollout(state, seat, hands, c, params, opts));
+    const results = candidates.map((c) => (exact
+      ? solveExact(state, seat, hands, c, opts)
+      : rollout(state, seat, hands, c, params, opts)));
     results.forEach((v, j) => { totals[j] += v; squares[j] += (v - results[b]) ** 2; });
     done++;
     if (done === target && target < opts.maxSamples && unsettled()) {
@@ -672,6 +823,7 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
   if (info) {
     info.search = {
       samples: done,
+      ...(exact ? { exact: true } : {}),
       margin: opts.margin,
       z: opts.z,
       // avg: average result; se: standard error of its gain over the base card (rule-based choice).
