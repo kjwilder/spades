@@ -134,7 +134,7 @@ function playReason(p) {
   if (ai.search) {
     const list = ai.search.candidates
       .map((c) => `${cardStr(c.card)} ${c.avg > 0 ? '+' : ''}${c.avg}${typeof c.se === 'number' ? ` ±${c.se}` : ''}`).join(', ');
-    parts.push(`search over ${ai.search.samples} deals: ${list}${ai.search.overrodeRule ? ' (overrode the rules)' : ''}`);
+    parts.push(`search over ${ai.search.samples} deals${ai.search.exact ? ' (solved exactly)' : ''}: ${list}${ai.search.overrodeRule ? ' (overrode the rules)' : ''}`);
   }
   return parts.join('; ');
 }
