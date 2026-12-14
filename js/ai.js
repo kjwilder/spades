@@ -638,17 +638,26 @@ function playOut(sim, team, params, opts) {
     if (sim.phase === 'trickEnd') collectTrick(sim);
     else applyPlay(sim, sim.turn, choosePlay(sim, sim.turn, params));
   }
-  return handValue(sim, sim.tricks, team, opts);
+  // The engine has already scored the hand into sim.scores and sim.bags, so value its result
+  // as scored rather than scoring the tricks again on top of it.
+  return resultValue(sim.lastResult.teams, sim.winner, team, opts);
 }
 
 // Result of the hand for `team` if it ends with these trick counts: its score minus the
-// opponents', counting future bag costs and the game bonus.
+// opponents', counting future bag costs and the game bonus. `state` holds the scores and
+// bags from before the hand.
 function handValue(state, tricks, team, opts) {
   const nilValue = nilValueOf(state.options);
   const teams = [0, 1].map((t) => scoreTeam(t, state.bids, state.blind, tricks, state.bags[t], nilValue));
+  const winner = gameWinner({ scores: state.scores.map((s, t) => s + teams[t].points), options: state.options });
+  return resultValue(teams, winner, team, opts);
+}
+
+// Value for `team` of a scored hand (scoreTeam results for both teams) and the game's winner
+// after it, if any.
+function resultValue(teams, winner, team, opts) {
   const value = (t) => teams[t].points - (teams[t].bagPenalty ? 0 : teams[t].bagsAdded * opts.bagCost);
   let v = value(team) - value(1 - team);
-  const winner = gameWinner({ scores: state.scores.map((s, t) => s + teams[t].points), options: state.options });
   if (winner === team) v += opts.gameBonus;
   else if (winner === 1 - team) v -= opts.gameBonus;
   return v;
