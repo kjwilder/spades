@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildTimeline } from '../js/replay.js';
-import { chooseBidSearch, choosePlaySearch } from '../js/ai.js';
-import { newGame, applyBid, applyPlay } from '../js/engine.js';
+import { chooseBidSearch, choosePlay, choosePlaySearch } from '../js/ai.js';
+import { newGame, applyBid, applyPlay, collectTrick } from '../js/engine.js';
 
 const deal = JSON.parse(readFileSync(new URL('./fixtures/draw-trumps-deal.json', import.meta.url)));
 
@@ -84,4 +84,20 @@ test('bid search does not pick a risky bid over a safer one on a lucky few deals
   const bid = chooseBidSearch(state, 2, {}, undefined, info);
   assert.equal(info.bidSearch.ruleBid, 5);
   assert.equal(bid, 4);
+});
+
+// Hand 1 of seed c21: West bid nil. North leads D2 on trick 3 and East, out of diamonds, covers
+// West's nil with S A 9 5. West has not shown out of diamonds, so any trump keeps West safe, even
+// if South overtrumps; East used to trump with the ace and throw away a sure trick.
+test('covers partner nil with the lowest winning trump', () => {
+  const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'c21', { deal: 'E-43274adef3b7e2505f4e5042aa' });
+  for (const bid of [2, 0, 5, 3]) applyBid(state, state.turn, bid);
+  for (const [seat, card] of [[0, 'C2'], [1, 'C4'], [2, 'C3'], [3, 'C10'], [3, 'C14'], [0, 'C13'], [1, 'C12'], [2, 'S7'], [2, 'D2']]) {
+    if (state.phase === 'trickEnd') collectTrick(state);
+    applyPlay(state, seat, card);
+  }
+  assert.deepEqual(state.hands[3].filter((c) => c[0] === 'S'), ['S5', 'S9', 'S14']);
+  const info = {};
+  assert.equal(choosePlay(state, 3, undefined, info), 'S5');
+  assert.equal(info.mode, 'cover partner nil');
 });

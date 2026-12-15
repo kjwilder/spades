@@ -330,8 +330,12 @@ function coverPartnerNil(ctx, legal) {
     if (win.seat !== partner && ctx.after.length && ctx.higherUnknown(win.card) === 0 && suitOf(win.card) === ctx.led) {
       return null; // an opponent's boss card is already winning; partner can duck under it
     }
-    const inSuit = winners.filter((c) => suitOf(c) === suitOf(winners[0]));
-    return highest(inSuit);
+    const follow = winners.filter((c) => suitOf(c) === ctx.led);
+    if (follow.length) return highest(follow);
+    // Out of the led suit: a partner who can still follow is safe under any trump (and under an
+    // opponent's overtrump), so trump with the lowest spade that wins and keep the high ones.
+    // Only a partner who is also out of the suit may have to trump, so set the bar high then.
+    return k.voids[partner].has(ctx.led) ? highest(winners) : lowest(winners);
   }
   if (win.seat === partner) {
     // Partner is winning: overtake with the cheapest card that beats them.
