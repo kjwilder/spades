@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildTimeline } from '../js/replay.js';
 import { chooseBidSearch, choosePlaySearch } from '../js/ai.js';
-import { newGame, applyBid } from '../js/engine.js';
+import { newGame, applyBid, applyPlay } from '../js/engine.js';
 
 const deal = JSON.parse(readFileSync(new URL('./fixtures/draw-trumps-deal.json', import.meta.url)));
 
@@ -41,4 +41,28 @@ test('bid search does not count a simulated hand twice', () => {
   assert.ok(bid === 2 || bid === 3, `bid ${bid}`);
   // Neither team can reach 200 this hand, so no result should include the game bonus.
   for (const c of info.bidSearch.candidates) assert.ok(Math.abs(c.avg) < 150, JSON.stringify(c));
+});
+
+// Hand 3 of a recorded game: South bid nil, East led H8, South played H11 and West H7. North
+// (H5 H6 H10 H12 H13 H14) must cover with H12 or better. Cards on the table were not counted as
+// separating North's hearts, so H10 and H12 looked like equals and the search played H10,
+// letting South's nil take the trick.
+test('look-ahead covers partner nil over a card already on the table', () => {
+  const state = newGame({ target: 200, blindNil: false, nilValue: 50 }, 'w9dj22vm', { deal: 'N-a31963d5a722a12c9ff4e0135f' });
+  state.handNo = 3;
+  state.scores = [154, 93];
+  state.bags = [4, 3];
+  applyBid(state, 3, 5);
+  applyBid(state, 0, 0);
+  applyBid(state, 1, 1);
+  applyBid(state, 2, 4);
+  applyPlay(state, 3, 'H8');
+  applyPlay(state, 0, 'H11');
+  applyPlay(state, 1, 'H7');
+  assert.deepEqual(state.hands[2].filter((c) => c[0] === 'H'), ['H5', 'H6', 'H10', 'H12', 'H13', 'H14']);
+  const explain = {};
+  const card = choosePlaySearch(state, 2, { explain });
+  assert.equal(explain.ruleCard, 'H12');
+  assert.ok(['H12', 'H13', 'H14'].includes(card), `played ${card}`);
+  assert.ok(explain.search.candidates.some((c) => c.card === 'H12'), 'H12 is tried apart from H10');
 });
