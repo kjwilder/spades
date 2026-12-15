@@ -387,9 +387,12 @@ function lowestValue(ctx, cards) {
 }
 
 // Lowest card in `cards` that is equivalent to `card` (no unseen card between them).
+// Cards already on the table in the current trick still separate mine: with H11 played, H10
+// loses to it and H12 beats it, so they are not equals until the trick is over.
 function lowestEquivalent(ctx, cards, card) {
   const suit = suitOf(card);
-  const unknownRanks = new Set(ctx.k.unknown.filter((c) => suitOf(c) === suit).map(rankOf));
+  const live = [...ctx.k.unknown, ...ctx.state.trick.map((t) => t.card)];
+  const unknownRanks = new Set(live.filter((c) => suitOf(c) === suit).map(rankOf));
   const mine = cards.filter((c) => suitOf(c) === suit).map(rankOf).sort((a, b) => b - a);
   let r = rankOf(card);
   for (const m of mine) {
@@ -694,12 +697,11 @@ function solveExact(state, seat, hands, card, opts) {
     const out = [];
     for (const c of legal) {
       const suit = suitOf(c), r = rankOf(c);
-      // Skip c if the next higher unplayed card of its suit is also mine and legal.
+      // Skip c if the next higher unplayed card of its suit is also mine and legal. Cards on
+      // the table in this trick count: one may sit between c and my next card.
       let next = null;
-      for (let o = 0; o < 4; o++) {
-        for (const x of h[o]) {
-          if (suitOf(x) === suit && rankOf(x) > r && (next === null || rankOf(x) < rankOf(next))) next = x;
-        }
+      for (const x of [...h.flat(), ...trick.map((t) => t.card)]) {
+        if (suitOf(x) === suit && rankOf(x) > r && (next === null || rankOf(x) < rankOf(next))) next = x;
       }
       if (!(next && legal.includes(next))) out.push(c);
     }
@@ -783,7 +785,7 @@ export function choosePlaySearch(state, seat, options = {}, params = DEFAULT_PAR
   // each group is tried. Which one is played still tells the others something, so pick it by
   // convention: the top of a sequence when leading (partner can then place the cards below it),
   // the lowest of equals when following.
-  const ctx = { k };
+  const ctx = { k, state };
   const groups = new Map();
   for (const c of legal) {
     const key = lowestEquivalent(ctx, legal, c);
