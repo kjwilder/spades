@@ -66,3 +66,22 @@ test('look-ahead covers partner nil over a card already on the table', () => {
   assert.ok(['H12', 'H13', 'H14'].includes(card), `played ${card}`);
   assert.ok(explain.search.candidates.some((c) => c.card === 'H12'), 'H12 is tried apart from H10');
 });
+
+// Hand 2 of a recorded game (scores 101 to 52, game to 200): South bid 4 and West 2. North holds
+// S K J 8 4 3 2, H K 9, C Q 7 3, D J 10 (rule-based bid 5). Bidding 6 wins the game if the side
+// makes 10 tricks, so 6 is a gamble; 4 is the safe bid, and both beat 5. On the first 48 deals 6
+// happened to average higher, both bids counted as proven better than 5, and the search bid 6
+// without telling them apart. Over 1000 deals 4 averages about 12 points more than 6.
+test('bid search does not pick a risky bid over a safer one on a lucky few deals', () => {
+  const state = newGame({ target: 200, blindNil: false, nilValue: 50 }, 'x', { deal: 'E-a9f8e643158486f21f815fc6b3' });
+  state.handNo = 2;
+  state.scores = [101, 52];
+  state.bags = [1, 2];
+  applyBid(state, 0, 4);
+  applyBid(state, 1, 2);
+  assert.deepEqual([...state.hands[2]].sort(), ['C12', 'C3', 'C7', 'D10', 'D11', 'H13', 'H9', 'S11', 'S13', 'S2', 'S3', 'S4', 'S8']);
+  const info = {};
+  const bid = chooseBidSearch(state, 2, {}, undefined, info);
+  assert.equal(info.bidSearch.ruleBid, 5);
+  assert.equal(bid, 4);
+});
