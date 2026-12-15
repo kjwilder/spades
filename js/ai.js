@@ -957,35 +957,56 @@ export function chooseBidSearch(state, seat, options = {}, params = DEFAULT_PARA
   const rng = opts.rng || seededRng(`bid/${seat}/${state.handNo}/${state.hands[seat].join('')}/${state.bids.join(',')}`);
   const b = candidates.indexOf(base);
   const totals = candidates.map(() => 0);
-  const squares = candidates.map(() => 0);
-  let done = 0;
-  const gain = (j) => {
-    const mean = (totals[j] - totals[b]) / done;
-    const variance = done > 1 ? Math.max(0, (squares[j] - done * mean * mean) / (done - 1)) : Infinity;
-    return { mean, se: Math.sqrt(variance / done) };
+  const rows = []; // each deal's results for every bid, so any two bids can be compared on the same deals
+  // Average gain of bid j over bid k (the rule-based bid by default) on the same deals, and its standard error.
+  const gain = (j, k = b) => {
+    const n = rows.length;
+    const mean = (totals[j] - totals[k]) / n;
+    if (n < 2) return { mean, se: Infinity };
+    let ss = 0;
+    for (const r of rows) ss += (r[j] - r[k] - mean) ** 2;
+    return { mean, se: Math.sqrt(ss / (n - 1) / n) };
   };
-  const proven = (j) => {
-    const { mean, se } = gain(j);
-    return j !== b && mean > opts.margin && (opts.z <= 0 || mean > opts.z * se);
+  const clearlyAbove = (j, k, margin) => {
+    const { mean, se } = gain(j, k);
+    return mean > margin && (opts.z <= 0 || mean > opts.z * se);
   };
+  const proven = (j) => j !== b && clearlyAbove(j, b, opts.margin);
+  // The bid to make on the deals so far: of the bids proven better than the rule-based bid, the one
+  // whose gain is surest (highest average gain less z standard errors), else the rule-based bid.
+  // Once the deals separate two proven bids this is also the one with the better average; until
+  // then it favors the steadier bid over one whose lead may be a few lucky deals.
+  const sure = (j) => { const { mean, se } = gain(j); return mean - Math.max(0, opts.z) * se; };
+  const pick = () => {
+    let p = b;
+    candidates.forEach((c, j) => { if (proven(j) && (p === b || sure(j) > sure(p))) p = j; });
+    return p;
+  };
+  // Could more deals change the decision? Yes if a bid leads the rule-based bid and every proven bid
+  // by more than the margin without having proved itself, or if two bids both beat the rule-based
+  // bid but the one picked isn't clearly ahead of the other yet. Without that second check, a lucky
+  // run on the first few dozen deals can choose between a safe bid below the rule-based one and a
+  // risky bid above it.
   const unsettled = () => {
-    const bar = Math.max(opts.margin, ...candidates.map((c, j) => (proven(j) ? gain(j).mean : -Infinity)));
-    return candidates.some((c, j) => j !== b && !proven(j) && gain(j).mean > bar);
+    const p = pick();
+    const bar = Math.max(opts.margin, p === b ? -Infinity : gain(p).mean);
+    if (candidates.some((c, j) => j !== b && !proven(j) && gain(j).mean > bar)) return true;
+    return p !== b && candidates.some((c, j) => j !== p && proven(j) && !clearlyAbove(p, j, 0));
   };
   let target = opts.samples;
-  while (done < target) {
+  while (rows.length < target) {
     const hands = sampleBiddingDeal(state, seat, rng, params, opts.fit);
     const results = candidates.map((c) => bidRollout(state, seat, hands, c, params, opts));
-    results.forEach((v, j) => { totals[j] += v; squares[j] += (v - results[b]) ** 2; });
-    done++;
-    if (done === target && target < opts.maxSamples && unsettled()) {
+    results.forEach((v, j) => { totals[j] += v; });
+    rows.push(results);
+    if (rows.length === target && target < opts.maxSamples && unsettled()) {
       target = Math.min(opts.maxSamples, target + opts.samples);
     }
   }
-  let best = base, bestGain = -Infinity;
-  candidates.forEach((c, j) => {
-    if (proven(j) && gain(j).mean > bestGain) { best = c; bestGain = gain(j).mean; }
-  });
+  const done = rows.length;
+  const chosen = pick();
+  const best = candidates[chosen];
+  const bestGain = gain(chosen).mean;
   if (info) {
     const label = (x) => (x === 0 ? 'nil' : String(x));
     info.bidSearch = {
