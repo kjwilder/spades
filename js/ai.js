@@ -548,7 +548,7 @@ export const SEARCH_DEFAULTS = {
   z: 2, // ...and by this many standard errors of that average gain (0 turns the check off)
   bagCost: 6, // future cost of each bag, on top of the point it scores now
   gameBonus: 250, // value of ending the game as the winner
-  bidSpread: 1, // how far (in tricks) a bid is taken to stray from what the rule-based bidder would bid; 0 ignores bids
+  bidSpread: 1, // how far (in tricks) a bid is taken to stray from the bidder's hand; 0 ignores bids
   exactTricks: 5, // solve each sampled deal exactly once this many tricks or fewer are left (0: never)
 };
 
@@ -579,31 +579,20 @@ function sampleDeal(state, seat, k, rng) {
   return null;
 }
 
-// How well a sampled deal fits the bids, from 0 to 1: for each other player who has bid, how
-// likely the rule-based bidder (chooseBid) would have made that bid with the hand the deal gives
-// them, seeing only the bids made before theirs. This is the same model the bid search samples
-// with (sampleBiddingDeal), so a nil bidder gets a hand that would be bid nil and a bid behind a
-// partner's big bid is read as the bidder made it. A bid `spread` tricks from what chooseBid
-// would bid keeps exp(-1/2) of the weight; a nil the rules wouldn't bid, or a missing nil, keeps
-// 0.05. Blind nils say nothing about the cards.
+// How well a sampled deal fits the bids, from 0 to 1. Each other player's bid is treated as
+// their hand's trick estimate plus normally distributed noise of `spread` tricks, so a deal
+// that gives a 4 bidder nothing or a 1 bidder three aces is unlikely. Blind nils say nothing.
 function bidFit(state, seat, hands, spread, params) {
   if (!spread) return 1;
-  const order = biddingOrder(state);
-  const dealt = hands.map((h, s) => (s === seat ? state.hands[seat] : h)
-    .concat(state.played.filter((p) => p.seat === s).map((p) => p.card)));
-  let like = 1;
+  let logW = 0;
   for (let s = 0; s < 4; s++) {
     if (s === seat || state.bids[s] === null || state.blind[s]) continue;
-    const before = { ...state, hands: dealt, bids: state.bids.map((b, t) => (order.indexOf(t) < order.indexOf(s) ? b : null)) };
-    like *= bidLikelihood(chooseBid(before, s, params), state.bids[s], spread);
+    const dealt = hands[s].concat(state.played.filter((p) => p.seat === s).map((p) => p.card));
+    // floor(estimate + bidRound) is the estimate minus (0.5 - bidRound) on average.
+    const d = state.bids[s] - (estimateTricks(dealt) + params.bidRound - 0.5);
+    logW -= (d * d) / (2 * spread * spread);
   }
-  return like;
-}
-
-// How likely a player whose hand the rule-based bidder would bid `guess` with is to have bid `actual`.
-function bidLikelihood(guess, actual, spread) {
-  if (actual === 0 || guess === 0) return actual === guess ? 1 : 0.05;
-  return Math.exp(-((guess - actual) ** 2) / (2 * spread * spread));
+  return Math.exp(logW);
 }
 
 // Draws a deal that fits the bids: deals that respect the known voids are kept with
@@ -619,11 +608,6 @@ function sampleFittingDeal(state, seat, k, rng, opts, params, tries = 200) {
     if (fit > bestFit) { best = hands; bestFit = fit; }
   }
   return best;
-}
-
-// One deal of the unseen cards as the look-ahead player in `seat` would sample it (for tests and tools).
-export function sampleSearchDeal(state, seat, rng, options = {}, params = DEFAULT_PARAMS) {
-  return sampleFittingDeal(state, seat, knowledge(state, seat), rng, { ...SEARCH_DEFAULTS, ...options }, params);
 }
 
 // Plays `card` and then the rest of the hand by the rules; returns the result for `team`.
@@ -919,7 +903,11 @@ function sampleBiddingDeal(state, seat, rng, params, fit) {
     for (const s of bidders) {
       if (state.blind[s]) continue; // a blind nil says nothing about the cards
       const before = { ...state, hands, bids: state.bids.map((b, t) => (order.indexOf(t) < order.indexOf(s) ? b : null)) };
-      like *= bidLikelihood(chooseBid(before, s, params), state.bids[s], fit);
+      const guess = chooseBid(before, s, params);
+      const actual = state.bids[s];
+      like *= actual === 0 || guess === 0
+        ? (actual === guess ? 1 : 0.05)
+        : Math.exp(-((guess - actual) ** 2) / (2 * fit * fit));
     }
     if (rng() < like) return hands;
     if (like > bestLike) { best = hands; bestLike = like; }

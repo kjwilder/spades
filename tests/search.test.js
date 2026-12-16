@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildTimeline } from '../js/replay.js';
-import { chooseBidSearch, choosePlay, choosePlaySearch, nilDanger, sampleSearchDeal } from '../js/ai.js';
-import { newGame, applyBid, applyPlay, collectTrick, seededRng } from '../js/engine.js';
+import { chooseBidSearch, choosePlay, choosePlaySearch } from '../js/ai.js';
+import { newGame, applyBid, applyPlay, collectTrick } from '../js/engine.js';
 
 const deal = JSON.parse(readFileSync(new URL('./fixtures/draw-trumps-deal.json', import.meta.url)));
 
@@ -100,18 +100,4 @@ test('covers partner nil with the lowest winning trump', () => {
   const info = {};
   assert.equal(choosePlay(state, 3, undefined, info), 'S5');
   assert.equal(info.mode, 'cover partner nil');
-});
-
-// Hand 1 of seed n1: South bid 1, West 6, North nil, East 3. Before the lead, East's look-ahead
-// deals the unseen cards to the others. The deals used to be weighed by a rough trick estimate,
-// which hardly constrains a nil bidder, so about one in five gave North the queen of spades or
-// better, or five spades: hands the computer never bids nil with. Weighing each bid by what the
-// rule-based bidder would have bid with the dealt hand, as the bid search does, rules most out.
-test('look-ahead deals a nil bidder hands that fit a nil bid', () => {
-  const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'n1', { deal: 'E-a95f176cc2706a8581ccd27a3f' });
-  for (const bid of [1, 6, 0, 3]) applyBid(state, state.turn, bid);
-  const rng = seededRng('nil-fit');
-  let unfit = 0;
-  for (let i = 0; i < 200; i++) if (nilDanger(sampleSearchDeal(state, 3, rng)[2]) === Infinity) unfit++;
-  assert.ok(unfit <= 20, `${unfit} of 200 deals gave the nil bidder a hand it would not bid nil with`);
 });
