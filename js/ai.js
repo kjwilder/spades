@@ -351,6 +351,13 @@ function coverPartnerNil(ctx, legal) {
 // --- An opponent bid nil: keep the bar low so they're forced to win ---
 function attackNil(ctx, legal, nilOpp) {
   const { pos, win, k, after } = ctx;
+  // Shed the highest card to keep the bar low for the nil player, but while our own contract
+  // still needs tricks, keep boss cards: each is a trick we will need, and a lower card under
+  // the nil does the same job now.
+  const shed = (cards) => {
+    const spare = ctx.need > 0 ? cards.filter((c) => ctx.higherUnknown(c) > 0) : cards;
+    return highest(spare.length ? spare : cards);
+  };
   if (pos === 0) {
     // Lead the lowest card, relative to what's still out, in a suit the nil player still holds.
     const candidates = legal.filter((c) => !k.voids[nilOpp].has(suitOf(c)));
@@ -365,7 +372,7 @@ function attackNil(ctx, legal, nilOpp) {
     const under = legal.filter((c) => !beats(c, win.card));
     if (under.length) {
       const offSuit = under.filter((c) => suitOf(c) !== ctx.led && suitOf(c) !== 'S');
-      return offSuit.length ? highest(offSuit) : highest(under);
+      return offSuit.length ? shed(offSuit) : shed(under);
     }
     return null;
   }
@@ -374,10 +381,10 @@ function attackNil(ctx, legal, nilOpp) {
     const inSuit = legal.filter((c) => suitOf(c) === ctx.led);
     if (inSuit.length) {
       const under = inSuit.filter((c) => !beats(c, win.card));
-      return under.length ? highest(under) : lowest(inSuit);
+      return under.length ? shed(under) : lowest(inSuit);
     }
     const off = legal.filter((c) => suitOf(c) !== 'S');
-    if (off.length) return highest(off); // discard rather than trump
+    if (off.length) return shed(off); // discard rather than trump
   }
   return null;
 }
