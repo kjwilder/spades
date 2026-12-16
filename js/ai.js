@@ -257,6 +257,13 @@ function buildContext(state, seat, params) {
 // Should the team try to win tricks ('win') or avoid them ('duck')?
 function wantTricks(ctx, mine, theirs, params) {
   const { state, need, oppNeed, tricksLeft, team } = ctx;
+  // Once the contract can't be made, our tricks score nothing and bring no bags (a set team takes
+  // none), so play only for what they do to the opponents: win while they can still be set,
+  // otherwise duck so that their extra tricks become bags.
+  if (need > tricksLeft && params.avoidBags) {
+    const canSet = params.trySet && oppNeed > 0 && theirs.contract > 0 && oppNeed <= tricksLeft;
+    return canSet ? 'win' : 'duck';
+  }
   if (need > 0 || !params.avoidBags) return 'win';
   if (params.trySet && oppNeed > 0 && theirs.contract > 0) {
     const toSet = tricksLeft - oppNeed + 1; // tricks we must take to set them
