@@ -101,3 +101,17 @@ test('covers partner nil with the lowest winning trump', () => {
   assert.equal(choosePlay(state, 3, undefined, info), 'S5');
   assert.equal(info.mode, 'cover partner nil');
 });
+
+// Hand 1 of seed a18: South bid nil, North 4, East 7, West 2. North leads the ace of hearts and
+// East, out of hearts with South still to play, discards to keep the trick low for South. East
+// used to throw the highest card it held, the ace of clubs: a sure trick its team of 9 needs.
+// It should shed a high card that isn't a winner instead.
+test('attacking a nil keeps the boss cards the team still needs', () => {
+  const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'a18', { deal: 'W-e7baff9108216a72c10d6c1e75' });
+  for (const bid of [4, 7, 0, 2]) applyBid(state, state.turn, bid);
+  applyPlay(state, 2, 'H14');
+  const info = {};
+  const card = choosePlay(state, 3, undefined, info);
+  assert.equal(info.mode, 'attack nil');
+  assert.equal(card, 'D12');
+});
