@@ -137,3 +137,28 @@ test('once the contract is lost, ducks to give the opponents bags', () => {
   assert.equal(choosePlay(state, 2, undefined, info), 'S5');
   assert.equal(info.want, 'duck');
 });
+
+// Hand 13 of seed h4 (game to 500): South and North have 347 and bid 5 and 2, West and East have
+// 464 and bid 1 and 3, so West and East win the game by making 4. On trick 9 North leads D8, East
+// plays D12, and South, out of diamonds with its 7 already made, used to discard C12 to avoid a
+// bag. Only setting West and East keeps the game going, so South trumps with S5.
+test('tries to set the opponents when making their bid would win them the game', () => {
+  const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'h4', { deal: 'N-b04b4f17f2c66b107823d5a9b6' });
+  state.handNo = 13;
+  state.scores = [347, 464];
+  state.bags = [7, 4];
+  for (const bid of [3, 5, 1, 2]) applyBid(state, state.turn, bid);
+  const moves = [[3, 'C3'], [0, 'C14'], [1, 'C5'], [2, 'C2'], [0, 'H7'], [1, 'H2'], [2, 'H14'], [3, 'H4'],
+    [2, 'D14'], [3, 'D2'], [0, 'C4'], [1, 'D4'], [2, 'C13'], [3, 'C9'], [0, 'C6'], [1, 'C8'],
+    [2, 'D7'], [3, 'D3'], [0, 'S4'], [1, 'D5'], [0, 'S14'], [1, 'S6'], [2, 'S2'], [3, 'S3'],
+    [0, 'H10'], [1, 'H13'], [2, 'H8'], [3, 'H5'], [1, 'H3'], [2, 'H12'], [3, 'H6'], [0, 'C7'],
+    [2, 'D8'], [3, 'D12']];
+  for (const [seat, card] of moves) {
+    if (state.phase === 'trickEnd') collectTrick(state);
+    applyPlay(state, seat, card);
+  }
+  assert.deepEqual(state.hands[0], ['S5', 'S7', 'S11', 'C11', 'C12']);
+  const info = {};
+  assert.equal(choosePlay(state, 0, undefined, info), 'S5');
+  assert.equal(info.want, 'win');
+});

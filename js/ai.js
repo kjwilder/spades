@@ -32,6 +32,7 @@ export const DEFAULT_PARAMS = {
   coverNil: true, // play to protect a partner's nil
   avoidBags: true, // duck tricks once the contract is safe
   trySet: true, // keep winning tricks when the opponents can be set
+  scoreAware: true, // always try to set the opponents when making their bid would win them the game
 };
 
 // ---------------------------------------------------------------------------
@@ -268,12 +269,34 @@ function wantTricks(ctx, mine, theirs, params) {
   if (params.trySet && oppNeed > 0 && theirs.contract > 0) {
     const toSet = tricksLeft - oppNeed + 1; // tricks we must take to set them
     if (toSet <= 0) return 'duck'; // already set
+    // If the opponents win the game unless they are set, setting them is worth any number of bags.
+    if (params.scoreAware && setDecidesGame(ctx, toSet)) return 'win';
     const tableBid = mine.contract + theirs.contract;
     const bagRoom = 10 - state.bags[team] - (mine.taken - mine.contract);
     const worth = toSet <= Math.max(2, Math.floor(theirs.contract / 2)) || (tableBid >= 11 && toSet <= 3);
     if (worth && (bagRoom > toSet || theirs.contract >= 6)) return 'win';
   }
   return 'duck';
+}
+
+// Does setting the opponents stop them winning the game where ducking would not? Ducking at best
+// hands them every trick left, which can still cost them the game through the bag penalty; setting
+// them means we take `toSet` of the tricks left. Extra tricks go to a seat that didn't bid nil.
+function setDecidesGame(ctx, toSet) {
+  const { state, team, tricksLeft } = ctx;
+  const winnerIf = (ours, theirs) => {
+    const tricks = state.tricks.slice();
+    for (const [t, extra] of [[team, ours], [1 - team, theirs]]) {
+      const s = state.bids[t] !== 0 ? t : t + 2;
+      tricks[s] += extra;
+    }
+    const nilValue = nilValueOf(state.options);
+    const scores = [0, 1].map((t) => state.scores[t]
+      + scoreTeam(t, state.bids, state.blind, tricks, state.bags[t], nilValue).points);
+    return gameWinner({ scores, options: state.options });
+  };
+  const opp = 1 - team;
+  return winnerIf(0, tricksLeft) === opp && winnerIf(toSet, tricksLeft - toSet) !== opp;
 }
 
 // Pass an object as `info` to receive which rule chose the card (used for deal records).
