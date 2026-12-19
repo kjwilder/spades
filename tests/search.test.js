@@ -115,3 +115,25 @@ test('attacking a nil keeps the boss cards the team still needs', () => {
   assert.equal(info.mode, 'attack nil');
   assert.equal(card, 'D12');
 });
+
+// Hand 1 of seed d459: South and North bid 3 and 5, West and East 2 and 1. With four tricks left
+// South and North have 3 tricks and can no longer make 8; East and West have 6 of their 3. East
+// leads S8, South plays S7 and West S6. North (S5 S11 S12 S14) used to win it with S11, though a
+// set team's tricks score nothing. Ducking with S5 gives East and West another bag.
+test('once the contract is lost, ducks to give the opponents bags', () => {
+  const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'd459', { deal: 'N-6e4d28b69700dcc7f8a34d6927' });
+  for (const bid of [1, 3, 2, 5]) applyBid(state, state.turn, bid);
+  const moves = [[3, 'D14'], [0, 'D4'], [1, 'D3'], [2, 'D8'], [3, 'D2'], [0, 'D11'], [1, 'D13'], [2, 'D9'],
+    [1, 'H14'], [2, 'H4'], [3, 'H2'], [0, 'H9'], [1, 'C6'], [2, 'C10'], [3, 'C2'], [0, 'C3'],
+    [2, 'D12'], [3, 'D5'], [0, 'C5'], [1, 'D6'], [2, 'H5'], [3, 'H13'], [0, 'H10'], [1, 'H3'],
+    [3, 'H8'], [0, 'H11'], [1, 'H6'], [2, 'C12'], [0, 'C14'], [1, 'S2'], [2, 'C13'], [3, 'C4'],
+    [1, 'H7'], [2, 'S3'], [3, 'S4'], [0, 'H12'], [3, 'S8'], [0, 'S7'], [1, 'S6']];
+  for (const [seat, card] of moves) {
+    if (state.phase === 'trickEnd') collectTrick(state);
+    applyPlay(state, seat, card);
+  }
+  assert.deepEqual(state.hands[2], ['S5', 'S11', 'S12', 'S14']);
+  const info = {};
+  assert.equal(choosePlay(state, 2, undefined, info), 'S5');
+  assert.equal(info.want, 'duck');
+});
