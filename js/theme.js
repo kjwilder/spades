@@ -3,10 +3,10 @@
 
 (function () {
   const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
-  let choice = 'dark';
+  let choice = 'system';
 
   function apply(pref) {
-    choice = pref === 'light' || pref === 'system' ? pref : 'dark';
+    choice = pref === 'light' || pref === 'dark' ? pref : 'system'; // default: follow the device
     const theme = choice === 'system' ? (media && media.matches ? 'light' : 'dark') : choice;
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');

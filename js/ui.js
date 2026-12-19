@@ -12,7 +12,7 @@ import { speedPercent, speedDelays, speedLabel } from './speed.js';
 
 const GAME_KEY = 'spades.game.v1';
 const PREFS_KEY = 'spades.prefs.v1';
-const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 0, autoPlay: false, theme: 'dark' };
+const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 0, autoPlay: false, theme: 'system' };
 const SEAT_LABELS = ['You', 'West', 'North', 'East'];
 
 const $ = (id) => document.getElementById(id);
