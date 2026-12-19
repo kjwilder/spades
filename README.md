@@ -45,6 +45,7 @@ The site is plain HTML, CSS and ES modules:
 | `js/ai.js` | Computer bidding and card play |
 | `js/record.js` | Deal records and their JSON and text export |
 | `js/ui.js` | Rendering and the game loop |
+| `js/theme.js` | Applies the saved light or dark theme before the page paints (both pages) |
 | `js/replay.js` | Replays a recorded deal step by step and recomputes the AI's choices (no DOM) |
 | `review.html`, `js/review.js`, `css/review.css` | The deal review page |
 

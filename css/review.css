@@ -6,7 +6,7 @@ body.review { min-height: 100dvh; }
 .deal-picker { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .deal-picker select {
   font: inherit; color: var(--ink); background: var(--room-2);
-  border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 5px 8px; max-width: 100%;
+  border: 1px solid rgba(var(--hi), 0.2); border-radius: 8px; padding: 5px 8px; max-width: 100%;
 }
 .deal-meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
@@ -38,7 +38,7 @@ body.review { min-height: 100dvh; }
 .rseat.active .seat-name { background: var(--brass); color: var(--brass-ink); box-shadow: 0 0 0 3px rgba(220, 182, 101, 0.25); }
 .rseat .seat-name {
   font-weight: 700; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase;
-  padding: 2px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.22);
+  padding: 2px 10px; border-radius: 999px; background: rgba(var(--lo), 0.22);
 }
 
 /* A compact open hand: overlapped cards, a little gap between suits. */
@@ -60,21 +60,21 @@ body.review { min-height: 100dvh; }
 .side {
   display: flex; flex-direction: column; gap: 12px;
   align-self: start;
-  background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px;
+  background: var(--panel); border: 1px solid rgba(var(--hi), 0.08); border-radius: 14px;
   padding: 12px 14px; overflow-y: auto; max-height: calc(100dvh - 140px);
 }
 .side > section { flex: none; }
-.side h2 { margin: 0 0 6px; font: 600 18px/1.2 var(--display); color: var(--brass); }
-.side h3 { margin: 12px 0 4px; font: 600 16px/1.2 var(--display); color: var(--brass); }
+.side h2 { margin: 0 0 6px; font: 600 18px/1.2 var(--display); color: var(--accent); }
+.side h3 { margin: 12px 0 4px; font: 600 16px/1.2 var(--display); color: var(--accent); }
 .side p { margin: 4px 0; }
 .step-info { min-height: 110px; }
-.by { font-size: 12px; color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+.by { font-size: 12px; color: var(--muted); border: 1px solid rgba(var(--hi), 0.2); border-radius: 999px; padding: 0 7px; margin-left: 4px; }
 .verdict { padding: 6px 9px; border-radius: 8px; font-size: 14px; }
 .verdict.agree { background: rgba(143, 217, 182, 0.12); }
 .verdict.differ { background: rgba(220, 182, 101, 0.16); }
 .verdict.warn { background: rgba(255, 143, 133, 0.18); }
 .ct { font-weight: 700; white-space: nowrap; color: var(--ink); }
-.ct.red { color: #ff7a72; }
+.ct.red { color: var(--red-text); }
 
 .recorded-ai { font-size: 13px; margin-top: 6px; }
 .recorded-ai summary { cursor: pointer; color: var(--muted); }
@@ -90,9 +90,9 @@ table.log th { font-weight: 600; color: var(--muted); font-size: 12px; text-alig
 table.log tbody th { color: var(--muted); }
 table.log td { text-align: center; padding: 0; }
 table.log .jump { background: none; border: 1px solid transparent; padding: 2px 6px; border-radius: 6px; width: 100%; }
-table.log .jump:hover { border-color: rgba(255, 255, 255, 0.25); }
+table.log .jump:hover { border-color: rgba(var(--hi), 0.25); }
 table.log td.future { opacity: 0.35; }
-table.log td.current .jump { border-color: var(--brass); background: rgba(220, 182, 101, 0.15); }
+table.log td.current .jump { border-color: var(--accent); background: rgba(220, 182, 101, 0.15); }
 table.log td.won .ct { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
 table.log td.led .jump::before { content: '▸'; color: var(--muted); margin-right: 1px; }
 table.log td.diff .jump::after { content: ' ⚠'; color: var(--bad); }
@@ -106,12 +106,12 @@ table.log td.diff .jump::after { content: ' ⚠'; color: var(--bad); }
   padding: 10px 12px 12px;
 }
 .review-controls button { min-width: 44px; font-size: 16px; }
-.review-controls input[type=range] { width: min(46vw, 520px); accent-color: var(--brass); }
+.review-controls input[type=range] { width: min(46vw, 520px); accent-color: var(--accent); }
 .step-count { color: var(--muted); font-size: 13px; min-width: 96px; font-variant-numeric: tabular-nums; }
 
 #dlg-load textarea {
   width: 100%; font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; color: var(--ink);
-  background: var(--room); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 8px;
+  background: var(--room); border: 1px solid rgba(var(--hi), 0.2); border-radius: 8px; padding: 8px;
 }
 #dlg-load .error { color: var(--bad); min-height: 1.2em; }
 

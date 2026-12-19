@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#17130f">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
+  <script src="js/theme.js"></script>
   <script type="module" src="js/ui.js"></script>
 </head>
 <body>
@@ -192,6 +193,16 @@
           </span>
         </label>
         <label class="check"><input type="checkbox" name="autoPlay"> Play automatically when only one card is legal</label>
+      </fieldset>
+      <fieldset>
+        <legend>Display</legend>
+        <label>Theme
+          <select name="theme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+            <option value="system">Match device</option>
+          </select>
+        </label>
       </fieldset>
       <div class="dialog-actions">
         <button value="cancel">Cancel</button>
