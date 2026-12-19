@@ -8,6 +8,7 @@ import {
 } from './engine.js';
 import { chooseBidSearch, chooseBlindNil, choosePlaySearch, DEFAULT_PARAMS } from './ai.js';
 import { noteBid, notePlay, archiveHand, allRecords, gameExport, recordToText } from './record.js';
+import { resultHtml, recordHtml } from './record-view.js';
 import { speedPercent, speedDelays, speedLabel } from './speed.js';
 
 const GAME_KEY = 'spades.game.v1';
@@ -472,35 +473,10 @@ function bidText(result, seat) {
   return String(b);
 }
 
-function resultTable(result) {
-  const rows = [0, 1].map((t) => {
-    const r = result.teams[t];
-    const seats = [t, t + 2];
-    const bids = seats.map((s) => `${SEAT_LABELS[s]} ${bidText(result, s)}`).join(', ');
-    const won = seats.map((s) => result.tricks[s]).join(' + ');
-    const parts = [];
-    if (r.contract) parts.push(r.made ? `made ${r.contract}: ${signed(r.contractPoints)}` : `set: ${signed(r.contractPoints)}`);
-    for (const n of r.nils) parts.push(`${SEAT_LABELS[n.seat]} ${n.blind ? 'blind nil' : 'nil'} ${n.made ? 'made' : 'failed'}: ${signed(n.points)}`);
-    if (r.bagsAdded) parts.push(`${r.bagsAdded} bag${r.bagsAdded > 1 ? 's' : ''}: +${r.bagsAdded}`);
-    if (r.bagPenalty) parts.push(`bag penalty: −${r.bagPenalty}`);
-    return `<tr>
-      <td class="${t ? 'them' : 'us'}">${TEAM_NAMES[t]}<br><small>${bids}</small></td>
-      <td>${won}</td>
-      <td${cls(r.points)}>${signed(r.points)}</td>
-      <td>${result.scores[t]}</td>
-    </tr>
-    <tr><td colspan="4"><small>${parts.join(' · ') || 'no score'}</small></td></tr>`;
-  });
-  return `<table class="results">
-    <thead><tr><th>Team</th><th>Won</th><th>Hand</th><th>Total</th></tr></thead>
-    <tbody>${rows.join('')}</tbody></table>
-    <p class="note">Bags: You &amp; North ${state.bags[0]}, West &amp; East ${state.bags[1]} (10 bags cost 100 points).</p>`;
-}
-
 function showHandResults() {
   const r = state.lastResult;
   $('hand-title').textContent = `Hand ${r.handNo} results`;
-  $('hand-body').innerHTML = resultTable(r) + dealNote(r.dealId);
+  $('hand-body').innerHTML = resultHtml(r) + dealNote(r.dealId);
   openDialog('dlg-hand');
 }
 
@@ -509,19 +485,19 @@ function showGameOver() {
   $('over-title').textContent = won ? 'You win!' : 'West & East win';
   $('over-body').innerHTML =
     `<p class="big-result">${state.scores[0]} – ${state.scores[1]}</p>` +
-    (state.lastResult ? `<h3>Last hand</h3>${resultTable(state.lastResult)}` : '');
+    (state.lastResult ? `<h3>Last hand</h3>${resultHtml(state.lastResult)}` : '');
   openDialog('dlg-over');
 }
 
 function dealNote(dealId) {
   if (!dealId) return '';
-  return `<p class="note game-id">Deal <code>${dealId}</code> · <a class="replay" href="${dealLink(dealId)}">replay this deal</a></p>`;
+  return `<p class="note game-id">Deal <code>${dealId}</code> · <button type="button" class="link replay" data-href="${dealLink(dealId)}">Replay this deal</button></p>`;
 }
 
 function gameInfo() {
   const parts = [];
   if (state.seed) {
-    parts.push(`Game seed <code>${state.seed}</code> · <a class="replay" href="${gameLink()}">replay this game</a>`);
+    parts.push(`Game seed <code>${state.seed}</code> · <button type="button" class="link replay" data-href="${gameLink()}">replay this game</button>`);
   }
   if (state.startDeal) parts.push(`Started from deal <code>${state.startDeal}</code>`);
   if (state.dealId && state.phase !== 'gameOver' && state.phase !== 'handEnd') {
@@ -538,7 +514,7 @@ function showScores() {
       const won = seats.map((s) => h.tricks[s]).join('+');
       return `<td>${bids}</td><td>${won}</td><td${cls(h.teams[t].points)}>${signed(h.teams[t].points)}</td><td>${h.scores[t]}</td>`;
     });
-    const hand = h.dealId ? `<a class="replay" href="${dealLink(h.dealId)}" title="Replay deal ${h.dealId}">${h.handNo}</a>` : h.handNo;
+    const hand = h.dealId ? `<button type="button" class="link replay" data-href="${dealLink(h.dealId)}" title="Replay deal ${h.dealId}">${h.handNo}</button>` : h.handNo;
     return `<tr><td>${hand}</td>${cells.join('')}</tr>`;
   });
   $('scores-body').innerHTML = state.history.length
@@ -607,7 +583,8 @@ function showRecord(handNo = null) {
 function renderRecord() {
   $('record-status').textContent = '';
   const r = selectedRecord();
-  $('record-text').textContent = r ? recordToText(r) : 'No hands played yet.';
+  $('record-text').hidden = true;
+  $('record-view').innerHTML = r ? recordHtml(r) : '<p>No hands played yet.</p>';
 }
 
 function recordName(r) {
@@ -634,6 +611,7 @@ async function copy(text, what) {
     // Clipboard unavailable (e.g. not a secure context): select the text so it can be copied by hand.
     const pre = $('record-text');
     pre.textContent = text;
+    pre.hidden = false;
     getSelection().selectAllChildren(pre);
     $('record-status').textContent = 'Copy blocked by the browser: the text is selected, press Ctrl+C / ⌘C.';
   }
@@ -684,8 +662,9 @@ $('dlg-confirm').addEventListener('close', () => {
   else startNewGame();
 });
 
-// Replay links restart from a seed or deal. The saved game is dropped first, since reloading
-// a URL that matches the saved game would otherwise resume it.
+// Replay buttons restart from a seed or deal. They are buttons rather than links because a
+// long press on a link opens Firefox's link preview, which can't show this page. The saved game
+// is dropped first, since reloading a URL that matches the saved game would otherwise resume it.
 let pendingReplay = null;
 function replay(url) {
   clearTimeout(timer);
@@ -694,23 +673,32 @@ function replay(url) {
   location.href = url;
 }
 document.addEventListener('click', (e) => {
-  const link = e.target.closest?.('a.replay');
-  if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
+  const link = e.target.closest?.('button.replay');
+  if (!link) return;
   if (gameInProgress()) {
     closeAllDialogs();
-    pendingReplay = link.href;
+    pendingReplay = link.dataset.href;
     openDialog('dlg-confirm');
   } else {
-    replay(link.href);
+    replay(link.dataset.href);
   }
 });
+// A button, not a link, for the same reason as the replay buttons.
+$('btn-review').addEventListener('click', () => { location.href = 'review.html'; });
 $('btn-rules').addEventListener('click', showRules);
 $('btn-scores').addEventListener('click', showScores);
 $('btn-settings').addEventListener('click', showSettings);
 $('btn-last').addEventListener('click', showLastTrick);
 $('btn-record').addEventListener('click', () => showRecord());
 $('record-hand').addEventListener('change', renderRecord);
+$('record-view').addEventListener('click', (e) => {
+  const btn = e.target.closest('.rv-expand');
+  if (!btn) return;
+  const tricks = [...$('record-view').querySelectorAll('.rv-trick')];
+  const open = !tricks.every((d) => d.open);
+  for (const d of tricks) d.open = open;
+  btn.textContent = open ? 'Hide all reasoning' : 'Show all reasoning';
+});
 $('record-copy-text').addEventListener('click', () => { const r = selectedRecord(); if (r) copy(recordToText(r), 'Text'); });
 $('record-copy-json').addEventListener('click', () => { const r = selectedRecord(); if (r) copy(recordJson(r), 'JSON'); });
 $('record-download').addEventListener('click', () => {
