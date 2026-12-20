@@ -487,6 +487,7 @@ async function copyDeal() {
 // Wiring
 // ---------------------------------------------------------------------------
 
+$('btn-back').addEventListener('click', () => { location.href = './'; }); // a button: see the replay buttons in ui.js
 $('btn-first').addEventListener('click', () => go(0));
 $('btn-prev').addEventListener('click', () => go(idx - 1));
 $('btn-next').addEventListener('click', () => go(idx + 1));

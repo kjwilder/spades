@@ -79,3 +79,17 @@ test('records accumulate across hands, plus the hand in progress', () => {
   assert.deepEqual(gameExport(state).deals.map((d) => d.handNo), [1, 2]);
   assert.match(recordToText(currentRecord(state)), /in progress/);
 });
+
+test('the record and result views show every trick and each team score', async () => {
+  const { recordHtml, resultHtml } = await import('../js/record-view.js');
+  const state = newGame({}, mulberry32(7));
+  playHand(state);
+  const [r] = allRecords(state);
+  const html = recordHtml(r);
+  assert.equal(html.match(/<details class="rv-trick">/g).length, 13);
+  assert.equal(html.match(/class="rv-bid"/g).length, 4);
+  for (const t of [0, 1]) assert.match(resultHtml(r.result), new RegExp(`<b>${r.result.scores[t]}</b>`));
+  // Reasoning from the notes is escaped, not injected.
+  r.bids[0].ai.reason = '<img src=x>';
+  assert.doesNotMatch(recordHtml(r), /<img/);
+});
