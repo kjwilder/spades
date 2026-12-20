@@ -11,7 +11,8 @@ const deal = JSON.parse(readFileSync(new URL('./fixtures/draw-trumps-deal.json',
 // bid and need all 4 left. East is secretly out of diamonds, and partner holds the S12 and S13
 // that partner's bid of 3 points to. Leading D11 lets East trump it; drawing trumps with S11
 // and S10 makes the contract. The search used to pick D11: its rule-based follow-up abandoned
-// the trump draw after S11, and its sampled deals ignored the bids.
+// the trump draw after S11, and its sampled deals ignored the bids. The rules now draw trumps
+// here themselves.
 test('look-ahead draws the last trumps when the side needs every remaining trick', () => {
   const { steps, error } = buildTimeline(deal);
   assert.equal(error, null);
@@ -19,9 +20,25 @@ test('look-ahead draws the last trumps when the side needs every remaining trick
   assert.deepEqual(step.before.hands[2], ['S10', 'S11', 'D11', 'D13']);
   const explain = {};
   const card = choosePlaySearch(structuredClone(step.before), 2, { explain });
-  assert.equal(explain.ruleCard, 'D11');
+  assert.equal(explain.ruleCard, 'S11');
   assert.equal(explain.search.exact, true);
   assert.equal(card, 'S11');
+});
+
+const spadeLead = JSON.parse(readFileSync(new URL('./fixtures/spade-lead-deal.json', import.meta.url)));
+
+// Trick 10 of a recorded deal: North (S4 S10 D4 D8) and partner have 3 tricks of the 7 they bid
+// and need all 4 left. Partner (bid 2, no tricks yet) holds S6 S9 S12 D9. D8 can only win if
+// partner ruffs it, and here East trumps it and West overtrumps; S10 draws the trumps and makes the
+// contract. Over every layout North can't rule out, S10 makes about 25% of the time and D8 22%,
+// an edge the look-ahead's 96 deals can't tell from luck, so the rule-based card has to be right.
+test('leads a trump when the side needs every remaining trick', () => {
+  const { steps, error } = buildTimeline(spadeLead);
+  assert.equal(error, null);
+  const step = steps.find((s) => s.kind === 'play' && s.trickNo === 9 && s.seat === 2);
+  assert.deepEqual(step.before.hands[2], ['S4', 'S10', 'D4', 'D8']);
+  assert.equal(choosePlay(structuredClone(step.before), 2), 'S10');
+  assert.equal(choosePlaySearch(structuredClone(step.before), 2), 'S10');
 });
 
 // Hand 2 of a recorded game (scores 92 to 61, game to 200): East bid 5, South 2, West 2, and

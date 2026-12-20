@@ -33,6 +33,7 @@ export const DEFAULT_PARAMS = {
   avoidBags: true, // duck tricks once the contract is safe
   trySet: true, // keep winning tricks when the opponents can be set
   scoreAware: true, // always try to set the opponents when making their bid would win them the game
+  drawWhenAllNeeded: true, // lead trumps when the team needs every trick left
 };
 
 // ---------------------------------------------------------------------------
@@ -225,7 +226,7 @@ function buildContext(state, seat, params) {
 
   const ctx = {
     state, seat, k, team, partner, opps, pos, led, win, after, tricksLeft, need, oppNeed,
-    nilAlive, suits: bySuit(k.hand),
+    nilAlive, suits: bySuit(k.hand), params,
     partnerPlayed: state.trick.find((t) => t.seat === partner) || null,
   };
   ctx.higherUnknown = (card) =>
@@ -499,8 +500,15 @@ function leadToWin(ctx, legal) {
     return cashable.reduce((a, b) => (ctx.unknownIn(suitOf(b)) > ctx.unknownIn(suitOf(a)) ? b : a));
   }
 
-  // 2. Draw trumps with top spades when long in spades.
   const spades = legal.filter((c) => suitOf(c) === 'S');
+  // 2a. When the team needs every trick left, any trick the opponents ruff sets us, so draw their
+  // trumps before leading side cards that aren't sure winners.
+  if (ctx.params.drawWhenAllNeeded && ctx.need > 0 && ctx.need >= ctx.tricksLeft && spades.length
+    && state.spadesBroken && ctx.unknownIn('S') > 0) {
+    return highest(spades);
+  }
+
+  // 2. Draw trumps with top spades when long in spades.
   if (spades.length && (state.spadesBroken || !nonSpade.length)) {
     const bossSpade = spades.find((c) => ctx.higherUnknown(c) === 0);
     if (bossSpade && (spades.length >= 3 || !nonSpade.length)) return bossSpade;
