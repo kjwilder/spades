@@ -12,7 +12,7 @@ import { speedPercent, speedDelays, speedLabel } from './speed.js';
 
 const GAME_KEY = 'spades.game.v1';
 const PREFS_KEY = 'spades.prefs.v1';
-const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 0, autoPlay: false };
+const DEFAULT_PREFS = { target: 500, blindNil: false, nilValue: 50, speed: 0, autoPlay: false, theme: 'system' };
 const SEAT_LABELS = ['You', 'West', 'North', 'East'];
 
 const $ = (id) => document.getElementById(id);
@@ -657,6 +657,7 @@ function showSettings() {
   f.speed.value = String(prefs.speed);
   showSpeed();
   f.autoPlay.checked = prefs.autoPlay;
+  f.theme.value = prefs.theme;
   openDialog('dlg-settings');
 }
 
@@ -759,6 +760,9 @@ $('dlg-over').addEventListener('close', () => {
 });
 
 $('settings-form').speed.addEventListener('input', showSpeed);
+// Preview the theme while choosing; closing without saving puts the saved one back.
+$('settings-form').theme.addEventListener('change', (e) => window.applyTheme?.(e.target.value));
+$('dlg-settings').addEventListener('close', () => window.applyTheme?.(prefs.theme));
 $('settings-form').addEventListener('submit', (e) => {
   const action = e.submitter?.value;
   if (action !== 'save' && action !== 'save-new') return;
@@ -769,8 +773,10 @@ $('settings-form').addEventListener('submit', (e) => {
     nilValue: Number(f.nilValue.value),
     speed: speedPercent(f.speed.value),
     autoPlay: f.autoPlay.checked,
+    theme: f.theme.value,
   };
   save();
+  window.applyTheme?.(prefs.theme);
   if (action === 'save-new') setTimeout(startNewGame);
   else advance();
 });
