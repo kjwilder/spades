@@ -284,6 +284,41 @@ test('AI keeps the team contract at 12 or less against an opponent nil', () => {
   assert.ok(6 + chooseBid(s, 2) <= 12);
 });
 
+// Ken's deal: You bid nil, West 2; You & North have 104, West & East 184, playing to 200.
+function nearEndDeal() {
+  const s = newGame({ target: 200, nilValue: 50 }, 'x', { deal: 'E-518bba4394e1c7ec381ea3574b' });
+  s.scores = [104, 184];
+  s.bags = [4, 4];
+  applyBid(s, 0, 0);
+  applyBid(s, 1, 2);
+  return s;
+}
+
+test('AI bids only the contract that wins the game when making it wins', () => {
+  const s = nearEndDeal();
+  applyBid(s, 2, 2);
+  const info = {};
+  assert.equal(chooseBid(s, 3, undefined, info), 1); // 184 + 10 * (2 + 1) passes 200
+  assert.match(info.reason, /making 1 wins the game/);
+  // Far from the target, the same hand bids its tricks.
+  s.scores = [104, 84];
+  assert.ok(chooseBid(s, 3) >= 2);
+});
+
+test('AI keeps its bid when the opponents could pass the target with more', () => {
+  const s = nearEndDeal();
+  applyBid(s, 2, 2);
+  s.scores = [180, 184]; // You & North reach 230 if North makes 2 and the nil is made
+  assert.ok(chooseBid(s, 3) >= 2);
+});
+
+test('AI partner of a nil bids its tricks when the opponents only need to make theirs', () => {
+  // The bid simulation lets East bid after North. Bidding low used to look better because the rule
+  // bidder East then overbid and was set; East bids just enough to win instead.
+  const s = nearEndDeal();
+  assert.ok(chooseBidSearch(s, 2) >= 4);
+});
+
 test('AI nil bidder ducks under the current winner', () => {
   const s = stateWith([['H3', 'H9', 'H12', 'D4'], [], [], []], { trick: [{ seat: 3, card: 'H10' }] });
   s.bids = [0, 3, 3, 3];
