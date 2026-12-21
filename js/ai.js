@@ -8,7 +8,7 @@
 import {
   SUITS, makeDeck, suitOf, rankOf, teamOf, partnerOf, nextSeat,
   legalPlays, beats, currentWinner, canBlindNil, teamProgress, applyBid, applyPlay, collectTrick, seededRng,
-  scoreTeam, gameWinner, nilValueOf,
+  scoreTeam, gameWinner, nilValueOf, BAG_LIMIT, BAG_PENALTY,
 } from './engine.js';
 
 const bySuit = (hand) => {
@@ -34,6 +34,7 @@ export const DEFAULT_PARAMS = {
   trySet: true, // keep winning tricks when the opponents can be set
   scoreAware: true, // always try to set the opponents when making their bid would win them the game
   drawWhenAllNeeded: true, // lead trumps when the team needs every trick left
+  bidToWin: true, // bid no more than the contract that wins the game if made
 };
 
 // ---------------------------------------------------------------------------
@@ -184,8 +185,46 @@ export function chooseBid(state, seat, params = DEFAULT_PARAMS, info = null) {
     if (others + bid >= 14) { reasons.push(`last to bid, table would total ${others + bid}: -1`); bid -= 1; }
     else if (others + bid <= 9 && adjusted - bid >= 0.2) { reasons.push(`last to bid, table would total ${others + bid}: +1`); bid += 1; }
   }
+  // Near the end of the game: if making a smaller contract already wins it, each extra trick bid adds
+  // only the risk of being set. Bid the smallest contract that wins, as long as it also stays ahead
+  // of the opponents making what they bid.
+  bid = Math.max(1, Math.min(13, bid));
+  if (params.bidToWin) {
+    const winning = winningBid(state, seat, bid, adjusted);
+    if (winning < bid) { reasons.push(`making ${winning} wins the game`); bid = winning; }
+  }
   note({ adjusted: round2(adjusted), reason: [`floor(adjusted + ${params.bidRound})`, ...reasons].join('; ') });
-  return Math.max(1, Math.min(13, bid));
+  return bid;
+}
+
+// The smallest bid, up to `bid`, with which the team wins the game if it makes its contract: its
+// score passes the target, and the opponents can't also pass it with a higher score. A partner's nil
+// is not counted on. Bags are counted on the tricks we expect to take anyway, with some slack, since
+// bidding low against them can bring the bag penalty.
+const BAG_SLACK = 2; // tricks beyond the estimate allowed for when counting our bags
+
+function winningBid(state, seat, bid, est) {
+  const t = teamOf(seat);
+  const target = state.options.target;
+  const partnerBid = state.bids[partnerOf(seat)];
+  const nilValue = nilValueOf(state.options);
+  const ourTricks = (partnerBid === null ? AVERAGE_TRICKS : partnerBid) + Math.max(bid, est);
+  // The opponents' best score this hand if they take every trick we don't: their nils made, the
+  // contracts they bid (or, from an opponent yet to bid, a bid of all those tricks) and the rest as bags.
+  const opps = [nextSeat(seat), partnerOf(nextSeat(seat))].map((s) => state.bids[s]);
+  const theirTricks = Math.max(0, 13 - Math.round(ourTricks));
+  const known = opps.reduce((sum, b) => sum + (b || 0), 0);
+  const theirContract = opps.includes(null) ? Math.max(known, theirTricks) : known;
+  const theirs = state.scores[1 - t] + nilValue * opps.filter((b) => b === 0).length
+    + 10 * theirContract + Math.max(0, theirTricks - theirContract);
+  for (let b = 1; b < bid; b++) {
+    const contract = (partnerBid || 0) + b;
+    const bags = Math.max(0, Math.round(ourTricks + BAG_SLACK - contract));
+    const penalty = BAG_PENALTY * Math.floor((state.bags[t] + bags) / BAG_LIMIT);
+    const ours = state.scores[t] + 10 * contract + bags - penalty;
+    if (ours >= target && (theirs < target || ours > theirs)) return b;
+  }
+  return bid;
 }
 
 // ---------------------------------------------------------------------------
