@@ -1,0 +1,35 @@
+{
+  "format": "spades-deal",
+  "version": 1,
+  "seed": "zyirme5t",
+  "dealId": "W-393c9281df667408bd5baf601b",
+  "handNo": 2,
+  "dealer": 1,
+  "options": { "target": 200, "blindNil": false, "nilValue": 50 },
+  "scoresBefore": [101, 61],
+  "bagsBefore": [1, 1],
+  "hands": [
+    ["S2", "S6", "S9", "S12", "H2", "H3", "C3", "C4", "C5", "C7", "D9", "D10", "D11"],
+    ["S5", "S11", "H4", "H6", "H9", "H11", "H13", "C2", "C11", "C12", "C13", "D7", "D12"],
+    ["S4", "S10", "S13", "S14", "H10", "H12", "C6", "C8", "C14", "D3", "D4", "D8", "D13"],
+    ["S3", "S7", "S8", "H5", "H7", "H8", "H14", "C9", "C10", "D2", "D5", "D6", "D14"]
+  ],
+  "bids": [
+    { "seat": 2, "bid": 5 }, { "seat": 3, "bid": 2 }, { "seat": 0, "bid": 2 }, { "seat": 1, "bid": 2 }
+  ],
+  "plays": [
+    { "seat": 2, "card": "C14" }, { "seat": 3, "card": "C9" }, { "seat": 0, "card": "C4" }, { "seat": 1, "card": "C2" },
+    { "seat": 2, "card": "D13" }, { "seat": 3, "card": "D14" }, { "seat": 0, "card": "D10" }, { "seat": 1, "card": "D7" },
+    { "seat": 3, "card": "H14" }, { "seat": 0, "card": "H3" }, { "seat": 1, "card": "H4" }, { "seat": 2, "card": "H10" },
+    { "seat": 3, "card": "D2" }, { "seat": 0, "card": "D11" }, { "seat": 1, "card": "D12" }, { "seat": 2, "card": "D3" },
+    { "seat": 1, "card": "C13" }, { "seat": 2, "card": "C6" }, { "seat": 3, "card": "C10" }, { "seat": 0, "card": "C5" },
+    { "seat": 1, "card": "C12" }, { "seat": 2, "card": "C8" }, { "seat": 3, "card": "D5" }, { "seat": 0, "card": "C3" },
+    { "seat": 1, "card": "H13" }, { "seat": 2, "card": "H12" }, { "seat": 3, "card": "H5" }, { "seat": 0, "card": "H2" },
+    { "seat": 1, "card": "C11" }, { "seat": 2, "card": "S13" }, { "seat": 3, "card": "D6" }, { "seat": 0, "card": "C7" },
+    { "seat": 2, "card": "S14" }, { "seat": 3, "card": "S3" }, { "seat": 0, "card": "S2" }, { "seat": 1, "card": "S5" },
+    { "seat": 2, "card": "D8" }, { "seat": 3, "card": "S7" }, { "seat": 0, "card": "D9" }, { "seat": 1, "card": "S11" },
+    { "seat": 1, "card": "H6" }, { "seat": 2, "card": "D4" }, { "seat": 3, "card": "H7" }, { "seat": 0, "card": "S6" },
+    { "seat": 0, "card": "S12" }, { "seat": 1, "card": "H9" }, { "seat": 2, "card": "S10" }, { "seat": 3, "card": "S8" },
+    { "seat": 0, "card": "S9" }, { "seat": 1, "card": "H11" }, { "seat": 2, "card": "S4" }, { "seat": 3, "card": "H8" }
+  ]
+}
