@@ -41,6 +41,21 @@ test('leads a trump when the side needs every remaining trick', () => {
   assert.equal(choosePlaySearch(structuredClone(step.before), 2), 'S10');
 });
 
+const topOfSequence = JSON.parse(readFileSync(new URL('./fixtures/top-of-sequence-deal.json', import.meta.url)));
+
+// Trick 10 of a recorded deal: North (S10 C9 D4 D9) and partner need all 4 tricks left, and S9 and
+// S11 are the other spades out. Partner led S8 two tricks earlier. The top of touching cards is led,
+// so partner shouldn't hold S9 as well: an opponent has it, and S10 draws it. The search used to
+// ignore that, giving partner both spades in many of its deals, where saving the trumps for
+// separate tricks by leading D9 is better. West had S9 and trumped the D9.
+test('look-ahead takes a lead to deny the touching card above it', () => {
+  const { steps, error } = buildTimeline(topOfSequence);
+  assert.equal(error, null);
+  const step = steps.find((s) => s.kind === 'play' && s.trickNo === 9 && s.seat === 2);
+  assert.deepEqual(step.before.hands[2], ['S10', 'C9', 'D4', 'D9']);
+  assert.equal(choosePlaySearch(structuredClone(step.before), 2), 'S10');
+});
+
 // Hand 2 of a recorded game (scores 92 to 61, game to 200): East bid 5, South 2, West 2, and
 // North holds S12, H A K J, five small clubs and four small diamonds (estimate 2.2). The
 // simulated hands used to be scored twice (once by the engine at the end of the hand, then again
