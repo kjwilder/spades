@@ -612,7 +612,7 @@ function playToDuck(ctx, legal) {
 // choosePlay() above is a fast rule-based player. choosePlaySearch() uses it as a starting
 // point and then checks it: it deals the unseen cards at random to the other three players
 // (respecting hand sizes and the suits each has shown out of, and favoring deals that fit
-// the bids), plays every candidate card to
+// the bids and the convention for touching cards), plays every candidate card to
 // the end of the hand with all four seats following the rules above, and compares each card's
 // result with the rule-based card's on the same deals. A card replaces the rule-based choice
 // only if it is clearly better: one deal can swing the result by 100 points or more, so a lead
@@ -633,6 +633,7 @@ export const SEARCH_DEFAULTS = {
   bagCost: 6, // future cost of each bag, on top of the point it scores now
   gameBonus: 250, // value of ending the game as the winner
   bidSpread: 1, // how far (in tricks) a bid is taken to stray from the bidder's hand; 0 ignores bids
+  stray: 0.1, // how likely a play is to break the convention for touching cards; 1 ignores it
   exactTricks: 5, // solve each sampled deal exactly once this many tricks or fewer are left (0: never)
 };
 
@@ -679,15 +680,39 @@ function bidFit(state, seat, hands, spread, params) {
   return Math.exp(logW);
 }
 
-// Draws a deal that fits the bids: deals that respect the known voids are kept with
-// probability bidFit(), so the deals tried follow how likely each is given the bidding.
+// How well a sampled deal fits the cards played so far: `stray` for each play that breaks the
+// convention for touching cards (choosePlaySearch), 1 if none does. The top of a sequence is led and
+// the lowest of equals is followed with, so a lead denies the card just above it and a follow the
+// card just below.
+function playFit(state, seat, hands, stray) {
+  if (stray >= 1) return 1;
+  const when = new Map(state.played.map((p, i) => [p.card, i]));
+  let fit = 1;
+  state.played.forEach((p, i) => {
+    if (p.seat === seat) return;
+    const suit = suitOf(p.card), step = p.pos === 0 ? 1 : -1;
+    for (let r = rankOf(p.card) + step; r >= 2 && r <= 14; r += step) {
+      const card = suit + r;
+      const at = when.get(card);
+      // Cards gone in earlier tricks don't separate touching cards; those on the table do.
+      if (at !== undefined && at < i - p.pos) continue;
+      const held = at === undefined ? hands[p.seat].includes(card) : at > i && state.played[at].seat === p.seat;
+      if (held) fit *= stray;
+      break;
+    }
+  });
+  return fit;
+}
+
+// Draws a deal that fits the bids and the play: deals that respect the known voids are kept with
+// probability bidFit() * playFit(), so the deals tried follow how likely each is given both.
 // After `tries` rejections the best-fitting deal seen is used.
 function sampleFittingDeal(state, seat, k, rng, opts, params, tries = 200) {
   let best = null, bestFit = -1;
   for (let i = 0; i < tries; i++) {
     const hands = sampleDeal(state, seat, k, rng);
     if (!hands) return best;
-    const fit = bidFit(state, seat, hands, opts.bidSpread, params);
+    const fit = bidFit(state, seat, hands, opts.bidSpread, params) * playFit(state, seat, hands, opts.stray);
     if (rng() < fit) return hands;
     if (fit > bestFit) { best = hands; bestFit = fit; }
   }
