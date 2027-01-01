@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildTimeline } from '../js/replay.js';
+import { buildTimeline, decodeDealId, initialState } from '../js/replay.js';
 import { chooseBidSearch, choosePlay, choosePlaySearch } from '../js/ai.js';
 import { newGame, applyBid, applyPlay, collectTrick } from '../js/engine.js';
 
@@ -134,13 +134,14 @@ test('covers partner nil with the lowest winning trump', () => {
   assert.equal(info.mode, 'cover partner nil');
 });
 
-// Hand 1 of seed a18: South bid nil, North 4, East 7, West 2. North leads the ace of hearts and
+// Hand 1 of seed a18: South bid nil, North 4, East 4, West 2. North leads the ace of hearts and
 // East, out of hearts with South still to play, discards to keep the trick low for South. East
-// used to throw the highest card it held, the ace of clubs: a sure trick its team of 9 needs.
-// It should shed a high card that isn't a winner instead.
+// used to throw the highest card it held, the ace of clubs: a sure trick its team still needs.
+// It should shed a high card that isn't a winner instead. (East bid 7 in the real hand. Needing 9
+// of 13 tricks it now trumps with S2, which scores about 46 points more than D12.)
 test('attacking a nil keeps the boss cards the team still needs', () => {
   const state = newGame({ target: 500, blindNil: false, nilValue: 50 }, 'a18', { deal: 'W-e7baff9108216a72c10d6c1e75' });
-  for (const bid of [4, 7, 0, 2]) applyBid(state, state.turn, bid);
+  for (const bid of [4, 4, 0, 2]) applyBid(state, state.turn, bid);
   applyPlay(state, 2, 'H14');
   const info = {};
   const card = choosePlay(state, 3, undefined, info);
@@ -193,4 +194,36 @@ test('tries to set the opponents when making their bid would win them the game',
   const info = {};
   assert.equal(choosePlay(state, 0, undefined, info), 'S5');
   assert.equal(info.want, 'win');
+});
+
+// Trick 1 of a recorded deal: West leads C8 and North has no clubs. East, still to play, bid nil.
+function ruffPastNil({ bids = [3, 2, 6, 0] } = {}) {
+  const { dealer, hands } = decodeDealId('S-f78b88bab1e79c7443d760150a');
+  const state = initialState({
+    dealer, hands, handNo: 2, scoresBefore: [41, 62], bagsBefore: [1, 2],
+    options: { target: 200, blindNil: false, nilValue: 50 },
+  });
+  for (const seat of [1, 2, 3, 0]) applyBid(state, seat, bids[seat]);
+  applyPlay(state, 1, 'C8');
+  return state;
+}
+
+// North and South bid nine. The rules used to throw H13 to keep the trick low for East's nil, and
+// the look-ahead replaced it with S14 on a lucky run of 24 deals. Almost any spade holds the
+// trick, so the rule trumps with the lowest.
+test('trumps low past an opponent\'s nil when the contract needs half the tricks left', () => {
+  const state = ruffPastNil();
+  assert.equal(choosePlay(state, 2), 'S6');
+  assert.notEqual(choosePlaySearch(state, 2), 'S14');
+});
+
+test('still discards behind an opponent\'s nil when the contract needs few tricks', () => {
+  assert.equal(choosePlay(ruffPastNil({ bids: [1, 2, 4, 0] }), 2)[0], 'H');
+});
+
+test('does not trump partner\'s winning card to get past an opponent\'s nil', () => {
+  const state = ruffPastNil();
+  state.leader = 0;
+  state.trick = [{ seat: 0, card: 'C10' }, { seat: 1, card: 'C8' }];
+  assert.notEqual(choosePlay(state, 2)[0], 'S');
 });

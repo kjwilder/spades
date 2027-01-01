@@ -29,6 +29,7 @@ export const DEFAULT_PARAMS = {
   partnerDiscount: 1, // 0..1: how far to scale the estimate down behind a partner's above-average bid
   capVsNil: true, // keep the team contract at 12 or less against an opponent's nil
   attackNil: true, // play to set an opponent's nil
+  ruffPastNil: 0.5, // attacking a nil, trump rather than discard once the team needs this share of the tricks left (Infinity: never)
   coverNil: true, // play to protect a partner's nil
   avoidBags: true, // duck tricks once the contract is safe
   trySet: true, // keep winning tricks when the opponents can be set
@@ -453,8 +454,15 @@ function attackNil(ctx, legal, nilOpp) {
       const under = inSuit.filter((c) => !beats(c, win.card));
       return under.length ? shed(under) : lowest(inSuit);
     }
+    // When our own contract needs many of the tricks left, take the one an opponent is winning,
+    // with the lowest spade that does it. Seats behind can rarely overtrump, and the high spades
+    // are tricks for later.
+    if (win.seat !== ctx.partner && ctx.need >= ctx.params.ruffPastNil * ctx.tricksLeft) {
+      const ruffs = legal.filter((c) => beats(c, win.card));
+      if (ruffs.length) return lowest(ruffs);
+    }
     const off = legal.filter((c) => suitOf(c) !== 'S');
-    if (off.length) return shed(off); // discard rather than trump
+    if (off.length) return shed(off); // otherwise discard rather than trump
   }
   return null;
 }
