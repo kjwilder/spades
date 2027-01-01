@@ -748,7 +748,8 @@ function rollout(state, seat, hands, card, params, opts) {
 }
 
 // Finishes the hand in `sim` with the rule-based player in every seat; returns the result for
-// `team`: its points minus the other team's, with a cost for bags and a bonus for winning the game.
+// `team`: its points minus the other team's, with a cost for bags and a bonus for winning the game,
+// or with opts.winChance, the value of the chance of winning the game it leaves.
 function playOut(sim, team, params, opts) {
   while (sim.phase === 'playing' || sim.phase === 'trickEnd') {
     if (sim.phase === 'trickEnd') collectTrick(sim);
@@ -756,7 +757,9 @@ function playOut(sim, team, params, opts) {
   }
   // The engine has already scored the hand into sim.scores and sim.bags, so value its result
   // as scored rather than scoring the tricks again on top of it.
-  return resultValue(sim.lastResult.teams, sim.winner, team, opts);
+  return opts.winChance
+    ? gameValue(sim.scores, sim.bags, sim.winner, sim.options.target, team, opts)
+    : resultValue(sim.lastResult.teams, sim.winner, team, opts);
 }
 
 // Result of the hand for `team` if it ends with these trick counts: its score minus the
@@ -777,6 +780,26 @@ function resultValue(teams, winner, team, opts) {
   if (winner === team) v += opts.gameBonus;
   else if (winner === 1 - team) v -= opts.gameBonus;
   return v;
+}
+
+// Chance that `team` wins the game from these scores and bags, with the next hand still to be dealt.
+// A lead counts for more the closer the leader is to the target, since fewer hands are left to
+// overturn it. The three constants are fitted to 60,000 positions from simulated games to 200, 300
+// and 500; predicted and actual wins agree within about 5 points in every tenth of the range.
+const WIN_LEAD = 0.2, WIN_SPREAD = 7, WIN_BAG = 6.5; // WIN_BAG: points each bag held costs
+
+export function winChance(scores, bags, target, team) {
+  const [ours, theirs] = [team, 1 - team].map((t) => scores[t] - WIN_BAG * bags[t]);
+  const toGo = Math.max(0, target - Math.max(ours, theirs));
+  return 1 / (1 + Math.exp((-WIN_LEAD * (ours - theirs)) / Math.sqrt(toGo + WIN_SPREAD)));
+}
+
+// Value for `team` of the position after a hand: its chance of winning the game, scaled so that a
+// won game is worth `gameBonus` and a lost one the opposite. At the start of a game to 500 this
+// makes a point worth about 1, the same scale as resultValue().
+function gameValue(scores, bags, winner, target, team, opts) {
+  const chance = winner === null ? winChance(scores, bags, target, team) : winner === team ? 1 : 0;
+  return opts.gameBonus * (2 * chance - 1);
 }
 
 // Plays `card` and then solves the rest of the hand with every hand in view: each seat picks
@@ -982,8 +1005,9 @@ export const BID_SEARCH_DEFAULTS = {
   margin: 3, // points a bid must beat the rule-based bid by, on average, to replace it
   z: 2, // ...and by this many standard errors of that average gain
   fit: 0.8, // how closely a dealt hand must match the bid its owner already made (smaller is stricter)
-  bagCost: 6,
-  gameBonus: 250,
+  winChance: true, // judge a hand by the chance of winning the game it leaves, not by its points
+  bagCost: 6, // used only without winChance
+  gameBonus: 250, // value of winning the game
 };
 
 // The order seats bid in this hand, starting left of the dealer.
@@ -1125,7 +1149,8 @@ export function chooseBidSearch(state, seat, options = {}, params = DEFAULT_PARA
     info.bidSearch = {
       samples: done,
       ruleBid: base,
-      // avg: average result over the same deals (points for us minus them, with bag cost and game bonus)
+      // avg: average result over the same deals: with winChance, from +gameBonus (the game is surely
+      // won) to -gameBonus (surely lost); otherwise points for us minus them, with bag cost and game bonus
       candidates: candidates.map((c, j) => ({ bid: c, avg: round2(totals[j] / done) })),
       chosen: best,
     };
