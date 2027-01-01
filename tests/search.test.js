@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildTimeline, decodeDealId, initialState } from '../js/replay.js';
-import { chooseBidSearch, choosePlay, choosePlaySearch } from '../js/ai.js';
+import { chooseBidSearch, choosePlay, choosePlaySearch, winChance } from '../js/ai.js';
 import { newGame, applyBid, applyPlay, collectTrick } from '../js/engine.js';
 
 const deal = JSON.parse(readFileSync(new URL('./fixtures/draw-trumps-deal.json', import.meta.url)));
@@ -194,6 +194,30 @@ test('tries to set the opponents when making their bid would win them the game',
   const info = {};
   assert.equal(choosePlay(state, 0, undefined, info), 'S5');
   assert.equal(info.want, 'win');
+});
+
+test('bid search does not risk a set to win the game a hand early', () => {
+  // East opens at 116-32 in a game to 200. Bidding 8 often ends the game at once, but it is set about
+  // 3 times in 10; a steadier bid leaves East-West close to 200 and wins more games.
+  const state = newGame({ target: 200, blindNil: false, nilValue: 50 }, '9ceu39qw', { deal: 'N-b9b5bef25848016cf1b209476f' });
+  state.handNo = 4;
+  state.scores = [32, 116];
+  state.bags = [2, 6];
+  const info = {};
+  const bid = chooseBidSearch(state, 3, {}, undefined, info);
+  const avg = (b) => info.bidSearch.candidates.find((c) => c.bid === b).avg;
+  assert.ok(bid === 6 || bid === 7, `bid ${bid}`);
+  assert.ok(avg(6) > avg(8), `6: ${avg(6)}, 8: ${avg(8)}`);
+  assert.equal(chooseBidSearch(state, 3, { winChance: false }), 8);
+});
+
+test('winChance is even at level scores and grows with the lead and the nearness of the target', () => {
+  assert.equal(winChance([0, 0], [0, 0], 500, 0), 0.5);
+  const p = winChance([186, 60], [3, 2], 200, 0);
+  assert.ok(p > 0.9 && p < 1);
+  assert.ok(Math.abs(p + winChance([186, 60], [3, 2], 200, 1) - 1) < 1e-12);
+  assert.ok(winChance([450, 400], [0, 0], 500, 0) > winChance([100, 50], [0, 0], 500, 0));
+  assert.ok(winChance([100, 100], [8, 0], 500, 0) < 0.5);
 });
 
 // Trick 1 of a recorded deal: West leads C8 and North has no clubs. East, still to play, bid nil.
